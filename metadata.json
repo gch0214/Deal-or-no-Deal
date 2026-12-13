@@ -1,0 +1,6 @@
+{
+  "name": "一掷千金 · 家庭电视版 (Deal or No Deal)",
+  "description": "面向客厅大屏与家庭聚会打造的 Deal or No Deal 互动游戏工具，支持自定义金额箱子与真人庄家实时出价。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
