@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Minimize2, RotateCcw, Volume2, VolumeX, Eye, Smartphone } from 'lucide-react';
+import { Maximize2, Minimize2, RotateCcw, Volume2, VolumeX, Eye, Smartphone, Trophy } from 'lucide-react';
 import {
   BUILT_IN_PRESETS,
   ROUNDS_BY_CASE_COUNT,
@@ -7,15 +7,35 @@ import {
   loadSavedSetup,
   saveSetup,
 } from './data/presets';
+import {
+  ENVELOPE_CASE_COUNT,
+  RED_PACKET_TARGET,
+  describeEnvelopeOutcome,
+  resolveEnvelope,
+} from './data/envelope';
+import {
+  computePayoutStats,
+  defaultNickname,
+  loadLeaderboard,
+  saveLeaderboard,
+} from './data/leaderboard';
 import type {
   ActiveReveal,
   BankerOfferRecord,
   BriefcaseItem,
   CaseCountOption,
   CurrencySymbol,
+  EnvelopeOutcome,
+  EnvelopePreset,
   GamePhase,
+  GameRecord,
 } from './types/game';
-import type { RemoteBankerOffer, RoomGameSnapshot } from './types/realtime';
+import type {
+  BankerControlCommand,
+  BankerControlResult,
+  RemoteBankerOffer,
+  RoomGameSnapshot,
+} from './types/realtime';
 import { soundEngine } from './utils/sound';
 import { useTvRoom } from './hooks/useTvRoom';
 import { SetupScreen } from './components/SetupScreen';
@@ -26,6 +46,12 @@ import { BankerTheater } from './components/BankerTheater';
 import { DealPlayoutChoice, FinalSwapStage, GameOverStage } from './components/EndgameStage';
 import { BankerPairingModal } from './components/BankerPairingModal';
 import { MobileBankerConsole } from './components/MobileBankerConsole';
+import {
+  EnvelopeInvitation,
+  EnvelopePickStage,
+  FinalSettlementStage,
+} from './components/EnvelopeStage';
+import { LeaderboardModal } from './components/LeaderboardModal';
 
 import studioBackdropImg from './assets/images/studio_stage_backdrop_1797172182483.jpg';
 
@@ -38,6 +64,16 @@ function shuffleArray<T>(items: T[]): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+function roundCents(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function newGameId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 function getInitialUrlParams(): { isBankerMode: boolean; room: string; pin: string } {
@@ -96,8 +132,31 @@ export default function App() {
   const [finalWinAmount, setFinalWinAmount] = useState<number>(0);
   const [swappedToCaseNumber, setSwappedToCaseNumber] = useState<number | null>(null);
 
+  // 21 号神秘信封 & 庄家红包（福利局）
+  const [envelopePreset, setEnvelopePreset] = useState<EnvelopePreset>('AUTO');
+  const envelopePresetRef = useRef<EnvelopePreset>('AUTO');
+  const [envelopeOutcome, setEnvelopeOutcome] = useState<EnvelopeOutcome | null>(null);
+  const [envelopeDeclined, setEnvelopeDeclined] = useState(false);
+  const [redPacketBonus, setRedPacketBonus] = useState(0);
+
+  // 挑战者昵称 & 本场荣耀榜
+  const [playerNameInput, setPlayerNameInput] = useState('');
+  const [currentPlayerName, setCurrentPlayerName] = useState('');
+  const [records, setRecords] = useState<GameRecord[]>(() => loadLeaderboard());
+  const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  const gameIdRef = useRef<string>(newGameId());
+
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+
+  // Latest values the phone's hidden control commands validate against
+  const controlStateRef = useRef({
+    phase: phase as GamePhase,
+    envelopeEnabled: false,
+    envelopeLocked: false,
+    totalWin: 0,
+    redPacketBonus: 0,
+  });
 
   const handleSubmitBankerOffer = useCallback((offerAmount: number, note: string) => {
     soundEngine.stopPhoneRing();
@@ -119,10 +178,50 @@ export default function App() {
     [handleSubmitBankerOffer]
   );
 
+  // Hidden banker controls from the phone: envelope preset & red-packet top-up
+  const handleRemoteControl = useCallback(
+    (command: BankerControlCommand): BankerControlResult => {
+      const st = controlStateRef.current;
+      if (!st.envelopeEnabled) {
+        return { ok: false, message: '当前赛制未启用福利局（仅 20 箱欢聚万元版）' };
+      }
+
+      if (command.kind === 'envelope') {
+        if (st.phase === 'SETUP') {
+          return { ok: false, message: '请在大屏开局后再设置信封结果' };
+        }
+        if (st.envelopeLocked) {
+          return { ok: false, message: '本局信封已揭晓或已放弃，无法再修改' };
+        }
+        envelopePresetRef.current = command.preset;
+        setEnvelopePreset(command.preset);
+        return { ok: true };
+      }
+
+      // Red packet top-up
+      if (st.phase !== 'GAME_OVER') {
+        return { ok: false, message: '请等大屏进入最终结算页后再加发红包' };
+      }
+      if (st.redPacketBonus > 0) {
+        return { ok: false, message: '本局红包已发放' };
+      }
+      if (st.totalWin >= RED_PACKET_TARGET) {
+        return { ok: false, message: '当前奖金已不低于 ¥5,000，无需补齐' };
+      }
+      const bonus = roundCents(RED_PACKET_TARGET - st.totalWin);
+      controlStateRef.current = { ...st, redPacketBonus: bonus };
+      setRedPacketBonus(bonus);
+      soundEngine.playJackpotReversal();
+      return { ok: true };
+    },
+    []
+  );
+
   // TV Room real-time WebSocket hook (active whenever running in TV mode)
   const tvRoom = useTvRoom({
     enabled: !isBankerMobileMode,
     onRemoteOffer: handleRemoteBankerOffer,
+    onRemoteControl: handleRemoteControl,
   });
 
   // Persist setup changes
@@ -180,7 +279,7 @@ export default function App() {
   };
 
   // Start a fresh game with current configuration
-  const startNewGame = useCallback(() => {
+  const startNewGame = useCallback((nicknameOverride?: string) => {
     const sorted = [...configuredAmounts].sort((a, b) => a - b);
     const shuffled = shuffleArray(sorted);
     const newCases: BriefcaseItem[] = shuffled.map((amount, idx) => ({
@@ -203,11 +302,35 @@ export default function App() {
     setFinalWinAmount(0);
     setSwappedToCaseNumber(null);
     setConfirmingExit(false);
+    envelopePresetRef.current = 'AUTO';
+    setEnvelopePreset('AUTO');
+    setEnvelopeOutcome(null);
+    setEnvelopeDeclined(false);
+    setRedPacketBonus(0);
+    gameIdRef.current = newGameId();
+    const typed = (nicknameOverride ?? playerNameInput).trim().slice(0, 16);
+    setCurrentPlayerName(typed || defaultNickname(records));
     setPhase('PICK_PLAYER_CASE');
-  }, [configuredAmounts]);
+  }, [configuredAmounts, playerNameInput, records]);
 
   const caseCount = (sortedBoardAmounts.length || configuredAmounts.length) as CaseCountOption;
   const roundSchedule = ROUNDS_BY_CASE_COUNT[caseCount] || ROUNDS_BY_CASE_COUNT[16];
+  const envelopeEnabled = caseCount === ENVELOPE_CASE_COUNT;
+  const resultPhase: GamePhase = envelopeEnabled ? 'PRELIM_RESULT' : 'GAME_OVER';
+  const isResultPhase =
+    phase === 'PRELIM_RESULT' || phase === 'ENVELOPE_PICK' || phase === 'GAME_OVER';
+  const envelopeBonus = envelopeOutcome?.bonus ?? 0;
+  const totalWinAmount = roundCents(finalWinAmount + envelopeBonus + redPacketBonus);
+
+  controlStateRef.current = {
+    phase,
+    envelopeEnabled,
+    envelopeLocked: envelopeOutcome !== null || envelopeDeclined || phase === 'GAME_OVER',
+    totalWin: totalWinAmount,
+    redPacketBonus,
+  };
+
+  const payoutStats = useMemo(() => computePayoutStats(records, currency), [records, currency]);
   const currentRoundTarget = roundSchedule[roundIndex] ?? 1;
   const remainingInRound = Math.max(0, currentRoundTarget - openedInCurrentRound);
 
@@ -294,7 +417,16 @@ export default function App() {
       currentOffer,
       currentOfferNote,
       dealWinAmount,
-      finalWinAmount: phase === 'GAME_OVER' ? finalWinAmount : null,
+      finalWinAmount: isResultPhase ? totalWinAmount : null,
+      caseCount,
+      playerName: currentPlayerName,
+      envelopeEnabled,
+      envelopePreset,
+      baseWinAmount: isResultPhase ? finalWinAmount : null,
+      envelopeOutcome,
+      envelopeDeclined,
+      redPacketBonus,
+      stats: payoutStats,
       updatedAt: Date.now(),
     };
 
@@ -318,7 +450,84 @@ export default function App() {
     currentOfferNote,
     dealWinAmount,
     finalWinAmount,
+    isResultPhase,
+    totalWinAmount,
+    caseCount,
+    currentPlayerName,
+    envelopeEnabled,
+    envelopePreset,
+    envelopeOutcome,
+    envelopeDeclined,
+    redPacketBonus,
+    payoutStats,
   ]);
+
+  // Describe how the base prize was won (used on the settlement page & leaderboard)
+  const dealRound = offerHistory.find((o) => o.decision === 'DEAL')?.round ?? null;
+  const baseLabel =
+    dealWinAmount !== null
+      ? `第 ${dealRound ?? '?'} 轮成交`
+      : swappedToCaseNumber !== null
+        ? `换箱开出 #${swappedToCaseNumber} 号箱`
+        : `坚守开出 #${playerCase?.caseNumber ?? '?'} 号箱`;
+
+  // Upsert this game's record into the leaderboard once the final settlement is shown.
+  // Re-runs if the banker's red packet lands afterwards, so the payout is never missed.
+  useEffect(() => {
+    if (isBankerMobileMode || phase !== 'GAME_OVER') return;
+
+    const parts = [`${baseLabel} ${formatMoney(finalWinAmount, currency)}`];
+    if (envelopeOutcome) {
+      parts.push(`信封 ${describeEnvelopeOutcome(finalWinAmount, envelopeOutcome, currency)}`);
+    } else if (envelopeDeclined) {
+      parts.push('见好就收');
+    }
+    if (redPacketBonus > 0) {
+      parts.push(`红包补至 ${formatMoney(totalWinAmount, currency)}`);
+    }
+
+    const record: GameRecord = {
+      id: gameIdRef.current,
+      nickname: currentPlayerName || '挑战者',
+      currency,
+      caseCount,
+      baseAmount: finalWinAmount,
+      envelopeBonus,
+      envelopeCardId: envelopeOutcome?.cardId ?? null,
+      envelopeDeclined,
+      redPacketBonus,
+      finalAmount: totalWinAmount,
+      path: parts.join(' → '),
+      playedAt: Date.now(),
+    };
+
+    setRecords((prev) => {
+      const existing = prev.find((r) => r.id === record.id);
+      const next = existing
+        ? prev.map((r) => (r.id === record.id ? { ...record, playedAt: existing.playedAt } : r))
+        : [...prev, record];
+      saveLeaderboard(next);
+      return next;
+    });
+  }, [
+    isBankerMobileMode,
+    phase,
+    baseLabel,
+    finalWinAmount,
+    currency,
+    caseCount,
+    envelopeOutcome,
+    envelopeDeclined,
+    envelopeBonus,
+    redPacketBonus,
+    totalWinAmount,
+    currentPlayerName,
+  ]);
+
+  const handleClearLeaderboard = useCallback(() => {
+    setRecords([]);
+    saveLeaderboard([]);
+  }, []);
 
   // Render dedicated Mobile Banker Console if opened in Banker mode
   if (isBankerMobileMode) {
@@ -401,7 +610,7 @@ export default function App() {
       const stillLeft = cases.filter((c) => !c.isOpened && !c.isPlayerCase);
       if (stillLeft.length === 0) {
         soundEngine.playDealVictory();
-        setPhase('GAME_OVER');
+        setPhase(resultPhase);
       } else {
         setPhase('PLAYOUT_OPENING');
       }
@@ -497,14 +706,46 @@ export default function App() {
     }
 
     setCases((prev) => prev.map((c) => ({ ...c, isOpened: true })));
-    setPhase('GAME_OVER');
+    setPhase(resultPhase);
   };
 
   // Reveal all immediately from Deal Playout
   const handleRevealAllAfterDeal = () => {
     soundEngine.playOfferReveal();
     setCases((prev) => prev.map((c) => ({ ...c, isOpened: true })));
+    setPhase(resultPhase);
+  };
+
+  // 21 号神秘信封
+  const handleOpenEnvelope = () => {
+    soundEngine.playOfferReveal();
+    setPhase('ENVELOPE_PICK');
+  };
+
+  const handleDeclineEnvelope = () => {
+    soundEngine.playDealVictory();
+    setEnvelopeDeclined(true);
     setPhase('GAME_OVER');
+  };
+
+  // Called synchronously when the player taps a card: the banker's preset (if any) wins
+  const handlePickEnvelope = (): EnvelopeOutcome => {
+    if (envelopeOutcome) return envelopeOutcome;
+    const outcome = resolveEnvelope(finalWinAmount, envelopePresetRef.current);
+    controlStateRef.current = { ...controlStateRef.current, envelopeLocked: true };
+    setEnvelopeOutcome(outcome);
+    return outcome;
+  };
+
+  // Leaving the final settlement: the record is already saved, just move on
+  const goToNextPlayer = () => {
+    setPlayerNameInput('');
+    setPhase('SETUP');
+  };
+
+  const playAgainWithNextPlayer = () => {
+    setPlayerNameInput('');
+    startNewGame(defaultNickname(records));
   };
 
   if (phase === 'SETUP') {
@@ -522,7 +763,19 @@ export default function App() {
           onSelectPreset={handleSelectPreset}
           onChangeCurrency={setCurrency}
           onChangeAmounts={setConfiguredAmounts}
-          onStartGame={startNewGame}
+          onStartGame={() => startNewGame()}
+          playerName={playerNameInput}
+          playerNamePlaceholder={defaultNickname(records)}
+          onChangePlayerName={setPlayerNameInput}
+          leaderboardCount={records.length}
+          onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+        />
+
+        <LeaderboardModal
+          isOpen={isLeaderboardOpen}
+          records={records}
+          onClose={() => setIsLeaderboardOpen(false)}
+          onClear={handleClearLeaderboard}
         />
 
         <BankerPairingModal
@@ -570,8 +823,16 @@ export default function App() {
   } else if (phase === 'PLAYOUT_OPENING' || phase === 'PLAYOUT_REVEAL') {
     stageHeadline = `演练看戏模式 · 场上还剩 ${unopenedNonPlayerCases.length} 个箱子`;
     stageSubline = '点击剩余箱子看看命运原本的剧本，随时可一键揭晓幸运箱';
+  } else if (phase === 'PRELIM_RESULT') {
+    stageHeadline = `初步结算 ${formatMoney(finalWinAmount, currency)} · 21 号神秘信封`;
+    stageSubline = '家庭福利局：本信封只奖不罚，是否开启？';
+  } else if (phase === 'ENVELOPE_PICK') {
+    stageHeadline = '21 号神秘信封 · 亲手抽取命运之卡';
+    stageSubline = '5 张卡牌洗乱后由挑战者亲自点选';
   } else if (phase === 'GAME_OVER') {
-    stageHeadline = '全场底牌揭晓 · 本局圆满落幕';
+    stageHeadline = envelopeEnabled
+      ? `最终结算 · 实得 ${formatMoney(totalWinAmount, currency)}`
+      : '全场底牌揭晓 · 本局圆满落幕';
     stageSubline = '再来一局或切换金额板，继续下一位家人的挑战';
   }
 
@@ -599,8 +860,15 @@ export default function App() {
         </div>
 
         <div className="hidden md:flex items-center gap-3 text-sm text-slate-300 truncate">
+          {currentPlayerName && (
+            <>
+              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-xs font-bold text-amber-200 whitespace-nowrap">
+                {currentPlayerName}
+              </span>
+            </>
+          )}
           <span className="font-semibold text-white truncate">{stageHeadline}</span>
-          {offerHistory.length > 0 && phase !== 'GAME_OVER' && (
+          {offerHistory.length > 0 && !isResultPhase && (
             <>
               <span aria-hidden="true" className="text-slate-600">·</span>
               <span className="text-xs text-amber-300/90 tabular-nums whitespace-nowrap">
@@ -631,6 +899,16 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setIsLeaderboardOpen(true)}
+            className="p-2 rounded-lg bg-slate-900/90 border border-white/10 text-amber-300 hover:text-amber-200 hover:border-amber-400/40 transition-colors cursor-pointer"
+            title="本场荣耀榜"
+            aria-label="本场荣耀榜"
+          >
+            <Trophy className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleSound}
             className="p-2 rounded-lg bg-slate-900/90 border border-white/10 text-slate-300 hover:text-amber-300 hover:border-amber-400/40 transition-colors cursor-pointer"
             title={soundEnabled ? '关闭音效' : '开启音效'}
@@ -654,7 +932,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 if (phase === 'GAME_OVER') {
-                  setPhase('SETUP');
+                  goToNextPlayer();
                 } else {
                   setConfirmingExit(true);
                 }
@@ -708,7 +986,7 @@ export default function App() {
         {/* Center Stage */}
         <section className="order-1 lg:order-2 lg:col-span-8 xl:col-span-8 flex flex-col gap-5 min-h-[540px]">
           {/* Dynamic Stage Prompt Banner */}
-          {!isBankerPhase && phase !== 'GAME_OVER' && (
+          {!isBankerPhase && !isResultPhase && (
             <div className="rounded-2xl bg-[#0E1629]/90 border border-white/10 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-2xl lg:text-3xl font-black text-white tracking-tight">
@@ -755,6 +1033,7 @@ export default function App() {
           {/* Main Interactive Center Area */}
           {isBankerPhase && playerCase && (
             <BankerTheater
+              caseCount={caseCount}
               phase={phase}
               roundNumber={roundIndex + 1}
               totalRounds={roundSchedule.length}
@@ -792,7 +1071,7 @@ export default function App() {
             />
           )}
 
-          {phase === 'GAME_OVER' && playerCase && (
+          {phase === 'PRELIM_RESULT' && playerCase && (
             <GameOverStage
               cases={cases}
               playerCase={playerCase}
@@ -801,8 +1080,56 @@ export default function App() {
               swappedToCaseNumber={swappedToCaseNumber}
               offerHistory={offerHistory}
               currency={currency}
-              onPlayAgain={startNewGame}
-              onBackToSetup={() => setPhase('SETUP')}
+              onPlayAgain={playAgainWithNextPlayer}
+              onBackToSetup={goToNextPlayer}
+              heading="本局初步结算"
+              footer={
+                <EnvelopeInvitation
+                  baseAmount={finalWinAmount}
+                  currency={currency}
+                  onOpen={handleOpenEnvelope}
+                  onDecline={handleDeclineEnvelope}
+                />
+              }
+            />
+          )}
+
+          {phase === 'ENVELOPE_PICK' && (
+            <EnvelopePickStage
+              baseAmount={finalWinAmount}
+              currency={currency}
+              onPick={handlePickEnvelope}
+              onContinue={() => setPhase('GAME_OVER')}
+            />
+          )}
+
+          {phase === 'GAME_OVER' && envelopeEnabled && (
+            <FinalSettlementStage
+              nickname={currentPlayerName}
+              currency={currency}
+              baseAmount={finalWinAmount}
+              baseLabel={`初步结算 · ${baseLabel}`}
+              envelopeOutcome={envelopeOutcome}
+              envelopeDeclined={envelopeDeclined}
+              redPacketBonus={redPacketBonus}
+              finalAmount={totalWinAmount}
+              onNextPlayer={goToNextPlayer}
+              onPlayAgain={playAgainWithNextPlayer}
+              onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+            />
+          )}
+
+          {phase === 'GAME_OVER' && !envelopeEnabled && playerCase && (
+            <GameOverStage
+              cases={cases}
+              playerCase={playerCase}
+              finalWinAmount={finalWinAmount}
+              wonViaDeal={dealWinAmount !== null}
+              swappedToCaseNumber={swappedToCaseNumber}
+              offerHistory={offerHistory}
+              currency={currency}
+              onPlayAgain={playAgainWithNextPlayer}
+              onBackToSetup={goToNextPlayer}
             />
           )}
 
@@ -851,6 +1178,14 @@ export default function App() {
           onConfirm={handleConfirmReveal}
         />
       )}
+
+      <LeaderboardModal
+        isOpen={isLeaderboardOpen}
+        records={records}
+        highlightId={phase === 'GAME_OVER' ? gameIdRef.current : null}
+        onClose={() => setIsLeaderboardOpen(false)}
+        onClear={handleClearLeaderboard}
+      />
 
       {/* TV -> Phone Banker Pairing Modal */}
       <BankerPairingModal

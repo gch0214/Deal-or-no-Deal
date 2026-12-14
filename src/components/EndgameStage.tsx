@@ -153,6 +153,10 @@ interface GameOverStageProps {
   currency: CurrencySymbol;
   onPlayAgain: () => void;
   onBackToSetup: () => void;
+  /** 顶部小标题，默认「本局终极揭晓」 */
+  heading?: string;
+  /** 提供时替换底部「再来一局」按钮区（用于初步结算 + 21 号信封邀请） */
+  footer?: React.ReactNode;
 }
 
 export const GameOverStage: React.FC<GameOverStageProps> = ({
@@ -165,6 +169,8 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
   currency,
   onPlayAgain,
   onBackToSetup,
+  heading = '本局终极揭晓',
+  footer,
 }) => {
   const [showAllCases, setShowAllCases] = useState(false);
 
@@ -226,7 +232,7 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-2 text-sm font-semibold text-amber-400">
           <Trophy className="w-4 h-4" />
-          <span>本局终极揭晓</span>
+          <span>{heading}</span>
         </div>
         <h2 className={`text-2xl lg:text-3xl font-black ${verdictTone} [text-wrap:balance]`}>
           {verdictTitle}
@@ -310,7 +316,7 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
         )}
       </div>
 
-      {/* Restart Actions */}
+      {footer ?? (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
         <button
           type="button"
@@ -329,6 +335,7 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
           <span>修改金额或切换版本</span>
         </button>
       </div>
+      )}
     </motion.div>
   );
 };

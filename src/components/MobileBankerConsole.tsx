@@ -11,8 +11,20 @@ import {
   AlertCircle,
   Tv,
   RefreshCw,
+  Mail,
+  Gift,
+  ChevronDown,
+  Wallet,
+  Loader2,
 } from 'lucide-react';
 import { BANKER_QUICK_NOTES, formatMoney, getSuggestedOffer } from '../data/presets';
+import {
+  ENVELOPE_AUTO_FLOOR_THRESHOLD,
+  ENVELOPE_CARDS,
+  RED_PACKET_TARGET,
+  describeEnvelopeOutcome,
+} from '../data/envelope';
+import type { EnvelopePreset } from '../types/game';
 import {
   PEER_ID_PREFIX,
   WEBRTC_ICE_CONFIG,
@@ -20,6 +32,49 @@ import {
   type RoomGameSnapshot,
   type TvToPhoneMessage,
 } from '../types/realtime';
+
+type ControlKind = 'envelope' | 'topup';
+type Feedback = { type: 'ok' | 'err'; text: string };
+
+const BUDGET_KEY = 'dond_banker_budget_cap_v1';
+
+function loadBudgetCap(): number | null {
+  try {
+    const raw = localStorage.getItem(BUDGET_KEY);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBudgetCap(cap: number | null): void {
+  try {
+    if (cap === null) localStorage.removeItem(BUDGET_KEY);
+    else localStorage.setItem(BUDGET_KEY, String(cap));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const PRESET_OPTIONS: { value: EnvelopePreset; label: string; hint: string }[] = [
+  {
+    value: 'AUTO',
+    label: '自动随机',
+    hint: `奖金 < ${ENVELOPE_AUTO_FLOOR_THRESHOLD.toLocaleString()} 必出保底；否则按权重随机加码`,
+  },
+  ...ENVELOPE_CARDS.map((c) => ({
+    value: c.id as EnvelopePreset,
+    label: c.id === 'FLOOR' ? '保底补齐至 5500' : c.id === 'PLUS_0' ? '保持不变' : c.shortLabel,
+    hint: c.detail,
+  })),
+];
+
+function newMessageId(): string {
+  return typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 interface MobileBankerConsoleProps {
   initialRoomCode: string;
@@ -59,6 +114,17 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
   const prevPhaseRef = useRef<string | null>(null);
   const pendingAckTimerRef = useRef<number | null>(null);
   const pendingOfferMetaRef = useRef<{ id: string; amount: number } | null>(null);
+
+  // Hidden welfare controls (envelope preset & red packet)
+  const [controlPending, setControlPending] = useState<Partial<Record<ControlKind, EnvelopePreset | true>>>({});
+  const [controlFeedback, setControlFeedback] = useState<Partial<Record<ControlKind, Feedback>>>({});
+  const controlTimersRef = useRef<Partial<Record<ControlKind, number>>>({});
+  const [envelopePanelOpen, setEnvelopePanelOpen] = useState(true);
+
+  // Budget cap (phone-only setting)
+  const [budgetCap, setBudgetCap] = useState<number | null>(() => loadBudgetCap());
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [budgetText, setBudgetText] = useState('');
 
   // Vibrate phone gently when TV enters BANKER_CALLING so the Banker feels the "call"!
   useEffect(() => {
@@ -194,6 +260,23 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
           return;
         }
 
+        if (msg.type === 'control:ack') {
+          const kind = msg.kind;
+          const timer = controlTimersRef.current[kind];
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            delete controlTimersRef.current[kind];
+          }
+          setControlPending((prev) => ({ ...prev, [kind]: undefined }));
+          setControlFeedback((prev) => ({
+            ...prev,
+            [kind]: msg.ok
+              ? { type: 'ok', text: kind === 'envelope' ? '✓ 已生效，大屏翻开时必出此结果' : '✓ 红包已发放，大屏正在庆祝' }
+              : { type: 'err', text: msg.message || '指令未生效，请重试' },
+          }));
+          return;
+        }
+
         if (msg.type === 'error') {
           if (!joinedSuccessfully) {
             failBeforeJoin(msg.message);
@@ -290,10 +373,61 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
       getSuggestedOffer(
         remainingAmounts,
         Math.max(0, (snapshot?.roundNumber ?? 1) - 1),
-        snapshot?.totalRounds ?? 6
+        snapshot?.totalRounds ?? 6,
+        snapshot?.caseCount
       ),
-    [remainingAmounts, snapshot?.roundNumber, snapshot?.totalRounds]
+    [remainingAmounts, snapshot?.roundNumber, snapshot?.totalRounds, snapshot?.caseCount]
   );
+
+  const sendControl = useCallback(
+    (kind: ControlKind, msg: PhoneToTvMessage, pendingValue: EnvelopePreset | true) => {
+      const conn = connRef.current;
+      if (!conn || !conn.open) {
+        setControlFeedback((prev) => ({
+          ...prev,
+          [kind]: { type: 'err', text: '与电视的连接已断开，请先点击顶部重连' },
+        }));
+        return;
+      }
+      setControlPending((prev) => ({ ...prev, [kind]: pendingValue }));
+      setControlFeedback((prev) => ({ ...prev, [kind]: undefined }));
+      conn.send(msg);
+      const existing = controlTimersRef.current[kind];
+      if (existing !== undefined) window.clearTimeout(existing);
+      controlTimersRef.current[kind] = window.setTimeout(() => {
+        delete controlTimersRef.current[kind];
+        setControlPending((prev) => ({ ...prev, [kind]: undefined }));
+        setControlFeedback((prev) => ({
+          ...prev,
+          [kind]: { type: 'err', text: '大屏未确认，指令可能未生效，请重试' },
+        }));
+      }, 6000);
+    },
+    []
+  );
+
+  const handleSetEnvelopePreset = (preset: EnvelopePreset) => {
+    sendControl('envelope', { type: 'banker:envelope', id: newMessageId(), preset }, preset);
+  };
+
+  const handleRedPacket = () => {
+    sendControl('topup', { type: 'banker:topup', id: newMessageId() }, true);
+  };
+
+  // Clear stale control feedback whenever a new game starts
+  useEffect(() => {
+    if (snapshot?.phase === 'PICK_PLAYER_CASE') {
+      setControlFeedback({});
+    }
+  }, [snapshot?.phase]);
+
+  const handleSaveBudget = () => {
+    const n = parseFloat(budgetText);
+    const cap = Number.isFinite(n) && n > 0 ? n : null;
+    setBudgetCap(cap);
+    saveBudgetCap(cap);
+    setEditingBudget(false);
+  };
 
   const quickSteps = useMemo(() => {
     const max = suggestions.max;
@@ -475,11 +609,52 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
     } else if (phase === 'DEAL_PLAYOUT_CHOICE' || phase === 'PLAYOUT_OPENING' || phase === 'PLAYOUT_REVEAL') {
       statusHeadline = `已成交 ${formatMoney(snapshot?.dealWinAmount ?? 0, currency)}`;
       statusDetail = '大屏正在揭晓幸运箱或进行看戏演练';
+    } else if (phase === 'PRELIM_RESULT') {
+      statusHeadline = `初步结算 ${formatMoney(snapshot?.baseWinAmount ?? 0, currency)}`;
+      statusDetail = '大屏正在邀请挑战者开启 21 号神秘信封，可在下方最后确认信封结果';
+    } else if (phase === 'ENVELOPE_PICK') {
+      statusHeadline = '挑战者正在抽取 21 号信封';
+      statusDetail = snapshot?.envelopeOutcome
+        ? '结果已锁定，大屏正在播放揭晓动画'
+        : '玩家点选卡牌前，你仍可修改信封预设';
     } else if (phase === 'GAME_OVER') {
-      statusHeadline = `本局落幕 · 最终赢得 ${formatMoney(snapshot?.finalWinAmount ?? 0, currency)}`;
-      statusDetail = '大屏点击再来一局后，手机将自动同步新一局';
+      statusHeadline = `本局落幕 · 最终实得 ${formatMoney(snapshot?.finalWinAmount ?? 0, currency)}`;
+      statusDetail = '大屏点击下一位挑战者后，手机将自动同步新一局';
     }
   }
+
+  const stats = snapshot?.stats ?? { games: 0, total: 0, average: 0, max: 0 };
+  const budgetRatio = budgetCap ? stats.total / budgetCap : 0;
+  const isResultPhase = phase === 'PRELIM_RESULT' || phase === 'ENVELOPE_PICK' || phase === 'GAME_OVER';
+  const envelopeEnabled = Boolean(snapshot?.envelopeEnabled);
+  const envelopeLocked =
+    Boolean(snapshot?.envelopeOutcome) || Boolean(snapshot?.envelopeDeclined) || phase === 'GAME_OVER';
+  const baseWin = snapshot?.baseWinAmount ?? null;
+  const totalWin = snapshot?.finalWinAmount ?? null;
+  const redPacketBonus = snapshot?.redPacketBonus ?? 0;
+  const canSendRedPacket =
+    connStatus === 'connected' &&
+    envelopeEnabled &&
+    phase === 'GAME_OVER' &&
+    totalWin !== null &&
+    totalWin < RED_PACKET_TARGET &&
+    redPacketBonus === 0 &&
+    !controlPending.topup;
+  const effectivePreset: EnvelopePreset = snapshot?.envelopePreset ?? 'AUTO';
+
+  const renderFeedback = (fb?: Feedback) =>
+    fb ? (
+      <div
+        className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
+          fb.type === 'ok'
+            ? 'bg-emerald-950/70 border border-emerald-400/40 text-emerald-200'
+            : 'bg-red-950/70 border border-red-400/40 text-red-200'
+        }`}
+      >
+        {fb.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+        <span>{fb.text}</span>
+      </div>
+    ) : null;
 
   const boardSlots = snapshot?.boardSlots ?? [];
   const half = Math.ceil(boardSlots.length / 2);
@@ -533,6 +708,90 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
         </div>
       </header>
 
+      {/* Private payout tracker (phone only) */}
+      <div className="sticky top-14 z-20 px-4 py-2 bg-[#0A101C]/95 backdrop-blur-md border-b border-white/10 space-y-1.5">
+        <div className="max-w-5xl mx-auto grid grid-cols-4 gap-2 text-center">
+          <div>
+            <div className="text-[10px] text-slate-500">已完成</div>
+            <div className="font-display text-sm font-bold text-white tabular-nums">{stats.games} 局</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">累计发放</div>
+            <div className="font-display text-sm font-bold text-amber-300 tabular-nums">{formatMoney(stats.total, currency)}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">人均</div>
+            <div className="font-display text-sm font-bold text-white tabular-nums">{formatMoney(Math.round(stats.average), currency)}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-500">最高单人</div>
+            <div className="font-display text-sm font-bold text-white tabular-nums">{formatMoney(stats.max, currency)}</div>
+          </div>
+        </div>
+        <div className="max-w-5xl mx-auto flex items-center gap-2 text-[11px]">
+          <Wallet className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          {editingBudget ? (
+            <>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                autoFocus
+                value={budgetText}
+                placeholder="例如 80000，留空则取消"
+                onChange={(e) => setBudgetText(e.target.value)}
+                className="flex-1 h-8 rounded-lg bg-slate-950 border border-white/15 focus:border-amber-400/60 focus:outline-none px-2 text-xs text-white tabular-nums"
+              />
+              <button type="button" onClick={handleSaveBudget} className="h-8 px-3 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer">
+                保存
+              </button>
+              <button type="button" onClick={() => setEditingBudget(false)} className="h-8 px-2 text-slate-400 cursor-pointer">
+                取消
+              </button>
+            </>
+          ) : budgetCap ? (
+            <>
+              <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    budgetRatio >= 1 ? 'bg-red-500' : budgetRatio >= 0.8 ? 'bg-orange-400' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.min(100, budgetRatio * 100)}%` }}
+                />
+              </div>
+              <span
+                className={`tabular-nums whitespace-nowrap ${
+                  budgetRatio >= 1 ? 'text-red-300 font-bold' : budgetRatio >= 0.8 ? 'text-orange-300 font-bold' : 'text-slate-400'
+                }`}
+              >
+                预算 {formatMoney(budgetCap, currency)} · 已用 {Math.round(budgetRatio * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setBudgetText(String(budgetCap));
+                  setEditingBudget(true);
+                }}
+                className="text-amber-300 cursor-pointer whitespace-nowrap"
+              >
+                修改
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setBudgetText('');
+                setEditingBudget(true);
+              }}
+              className="text-slate-400 underline underline-offset-2 cursor-pointer"
+            >
+              设置总预算上限（超过 80% 变色提醒）
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Responsive Container: Mobile 1-col, Desktop 2-col */}
       <main className="w-full max-w-5xl mx-auto px-4 pt-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left/Primary Column: Status + Offer Composer */}
@@ -552,8 +811,9 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
                     canSendOfferNow ? 'text-amber-300' : 'text-slate-400'
                   }`}
                 >
-                  {snapshot?.playerCaseNumber
-                    ? `挑战者幸运箱 #${snapshot.playerCaseNumber} · 场上余 ${remainingAmounts.length} 箱`
+                  {snapshot?.playerName ? `${snapshot.playerName} · ` : ''}
+                  {snapshot?.playerCaseNumber && !isResultPhase
+                    ? `幸运箱 #${snapshot.playerCaseNumber} · 场上余 ${remainingAmounts.length} 箱`
                     : '庄家私密后台（无服务器 P2P 直连）'}
                 </div>
                 <h1 className="text-xl font-black text-white leading-snug">{statusHeadline}</h1>
@@ -567,14 +827,184 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
             </div>
           </div>
 
+          {/* Settlement control: red packet top-up (phone only) */}
+          {envelopeEnabled && isResultPhase && (
+            <div className="rounded-2xl bg-[#0D1526] border border-rose-400/35 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-rose-300 flex items-center gap-1.5">
+                  <Gift className="w-4 h-4" />
+                  结算控制区（大屏不可见）
+                </span>
+                <span className="text-slate-400">{snapshot?.playerName}</span>
+              </div>
+              <div className="rounded-xl bg-slate-950/70 divide-y divide-white/5 text-sm">
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-slate-400">初步结算</span>
+                  <span className="font-display font-bold text-white tabular-nums">
+                    {baseWin !== null ? formatMoney(baseWin, currency) : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-slate-400">21 号信封</span>
+                  <span className="font-display font-bold text-amber-300 tabular-nums">
+                    {snapshot?.envelopeOutcome && baseWin !== null
+                      ? `${describeEnvelopeOutcome(baseWin, snapshot.envelopeOutcome, currency)}${snapshot.envelopeOutcome.forced ? '（指定）' : '（自动）'}`
+                      : snapshot?.envelopeDeclined
+                        ? '已放弃'
+                        : '待开启'}
+                  </span>
+                </div>
+                {redPacketBonus > 0 && (
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <span className="text-slate-400">吉利红包</span>
+                    <span className="font-display font-bold text-rose-300 tabular-nums">
+                      +{formatMoney(redPacketBonus, currency)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between px-3 py-2 bg-amber-500/10">
+                  <span className="text-amber-200 font-semibold">当前实得</span>
+                  <span className="font-display text-lg font-bold text-amber-300 tabular-nums">
+                    {totalWin !== null ? formatMoney(totalWin, currency) : '—'}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRedPacket}
+                disabled={!canSendRedPacket}
+                className={`w-full min-h-[52px] rounded-xl font-black text-base flex items-center justify-center gap-2 transition-all ${
+                  canSendRedPacket
+                    ? 'bg-gradient-to-r from-rose-600 via-red-500 to-rose-600 text-yellow-100 shadow-[0_8px_24px_rgba(244,63,94,0.35)] active:scale-[0.98] cursor-pointer'
+                    : 'bg-slate-800/90 text-slate-500 border border-white/10 cursor-not-allowed'
+                }`}
+              >
+                {controlPending.topup ? <Loader2 className="w-5 h-5 animate-spin" /> : <Gift className="w-5 h-5" />}
+                <span>加发吉利红包（补齐至 {formatMoney(RED_PACKET_TARGET, currency)}）</span>
+              </button>
+              {!controlFeedback.topup && !canSendRedPacket && (
+                <p className="text-[11px] text-slate-500">
+                  {redPacketBonus > 0
+                    ? '本局红包已发放'
+                    : phase !== 'GAME_OVER'
+                      ? '大屏进入最终结算页后可用'
+                      : totalWin !== null && totalWin >= RED_PACKET_TARGET
+                        ? `当前实得已不低于 ${formatMoney(RED_PACKET_TARGET, currency)}，无需补齐`
+                        : '等待与大屏连接'}
+                </p>
+              )}
+              {renderFeedback(controlFeedback.topup)}
+            </div>
+          )}
+
+          {/* Envelope preset remote (phone only) */}
+          {envelopeEnabled && phase !== 'SETUP' && (
+            <div className="rounded-2xl bg-[#0D1526] border border-amber-400/30 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setEnvelopePanelOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer"
+                aria-expanded={envelopePanelOpen}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <Mail className="w-4 h-4" />
+                  信封结果预设（大屏不可见）
+                </span>
+                <span className="flex items-center gap-1.5 text-xs text-slate-300">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-white/10">
+                    {PRESET_OPTIONS.find((o) => o.value === effectivePreset)?.label}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${envelopePanelOpen ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
+
+              {envelopePanelOpen && (
+                <div className="px-4 pb-4 space-y-3">
+                  {envelopeLocked ? (
+                    <p className="text-xs text-slate-400">
+                      {snapshot?.envelopeOutcome && baseWin !== null
+                        ? `本局信封已揭晓：${describeEnvelopeOutcome(baseWin, snapshot.envelopeOutcome, currency)}${snapshot.envelopeOutcome.forced ? '（按你的指定）' : '（自动）'}`
+                        : '挑战者选择见好就收，本局信封未开启'}
+                    </p>
+                  ) : (
+                    <>
+                      {baseWin !== null && (
+                        <p className="text-xs text-slate-300">
+                          初步结算 <strong className="text-white tabular-nums">{formatMoney(baseWin, currency)}</strong>
+                          {' · '}自动模式将出：
+                          <strong className="text-amber-300">
+                            {baseWin < ENVELOPE_AUTO_FLOOR_THRESHOLD ? '保底卡（补齐至 5,500）' : '随机加码（不含保底卡）'}
+                          </strong>
+                        </p>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        {PRESET_OPTIONS.map((opt) => {
+                          const selected = effectivePreset === opt.value;
+                          const pending = controlPending.envelope === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={connStatus !== 'connected' || Boolean(controlPending.envelope)}
+                              onClick={() => handleSetEnvelopePreset(opt.value)}
+                              className={`min-h-[52px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                opt.value === 'AUTO' ? 'col-span-2' : ''
+                              } ${
+                                selected
+                                  ? 'bg-amber-500/20 border-amber-400 text-white'
+                                  : 'bg-slate-900 border-white/10 text-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-sm font-bold">{opt.label}</span>
+                                {pending ? (
+                                  <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
+                                ) : selected ? (
+                                  <CheckCircle2 className="w-4 h-4 text-amber-300" />
+                                ) : null}
+                              </div>
+                              <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{opt.hint}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        在挑战者点选卡牌前设置即可；大屏上被选中的那张卡必定是该结果，其余 4 张自动重排。
+                      </p>
+                    </>
+                  )}
+                  {renderFeedback(controlFeedback.envelope)}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Private Banker Math Assistant (Phone Exclusive!) */}
-          {remainingAmounts.length > 0 && (
+          {remainingAmounts.length > 0 && !isResultPhase && (
             <div className="rounded-2xl bg-[#0D1526] border border-amber-400/25 p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-amber-300">庄家私密数学参考（大屏不可见）</span>
-                <span className="text-slate-400 tabular-nums">
-                  均值 <strong className="text-white font-display text-sm">{formatMoney(Math.round(suggestions.ev), currency)}</strong>
-                </span>
+                <span className="text-slate-400">第 {snapshot?.roundNumber ?? 1} 轮{suggestions.roundLabel ? ` · ${suggestions.roundLabel}` : ''}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-xl bg-slate-950/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">当前剩余箱子数学期望</div>
+                  <div className="font-display text-xl font-bold text-white tabular-nums">
+                    {formatMoney(Math.round(suggestions.ev), currency)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-slate-950/70 px-3 py-2">
+                  <div className="text-[11px] text-slate-400">
+                    本轮建议报价区间
+                    {suggestions.factorLow !== undefined && suggestions.factorHigh !== undefined
+                      ? `（${Math.round(suggestions.factorLow * 100)}%~${Math.round(suggestions.factorHigh * 100)}%）`
+                      : ''}
+                  </div>
+                  <div className="font-display text-base font-bold text-amber-200 tabular-nums">
+                    {formatMoney(suggestions.conservative, currency)} ~ {formatMoney(suggestions.aggressive, currency)}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -586,7 +1016,7 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
                   }}
                   className="min-h-[56px] px-2.5 py-2 rounded-xl bg-slate-900 border border-white/10 active:scale-[0.98] text-left cursor-pointer"
                 >
-                  <div className="text-[11px] text-slate-400">抠门试探</div>
+                  <div className="text-[11px] text-slate-400">{suggestions.factorLow !== undefined ? '区间下限' : '抠门试探'}</div>
                   <div className="font-display text-lg font-bold text-slate-100 tabular-nums">
                     {formatMoney(suggestions.conservative, currency)}
                   </div>
@@ -599,7 +1029,7 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
                   }}
                   className="min-h-[56px] px-2.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 active:scale-[0.98] text-left cursor-pointer"
                 >
-                  <div className="text-[11px] text-amber-300">节目标准价</div>
+                  <div className="text-[11px] text-amber-300">{suggestions.factorLow !== undefined ? '建议中值' : '节目标准价'}</div>
                   <div className="font-display text-lg font-bold text-amber-200 tabular-nums">
                     {formatMoney(suggestions.fair, currency)}
                   </div>
@@ -612,7 +1042,7 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
                   }}
                   className="min-h-[56px] px-2.5 py-2 rounded-xl bg-slate-900 border border-white/10 active:scale-[0.98] text-left cursor-pointer"
                 >
-                  <div className="text-[11px] text-emerald-400">大方诱惑</div>
+                  <div className="text-[11px] text-emerald-400">{suggestions.factorLow !== undefined ? '区间上限' : '大方诱惑'}</div>
                   <div className="font-display text-lg font-bold text-emerald-300 tabular-nums">
                     {formatMoney(suggestions.aggressive, currency)}
                   </div>
@@ -622,7 +1052,11 @@ export const MobileBankerConsole: React.FC<MobileBankerConsoleProps> = ({
           )}
 
           {/* Offer Input Form */}
-          <form id="mobile-banker-form" onSubmit={handleSendOffer} className="rounded-2xl bg-[#0D1526] border border-white/10 p-4 space-y-4">
+          <form
+            id="mobile-banker-form"
+            onSubmit={handleSendOffer}
+            className={`rounded-2xl bg-[#0D1526] border border-white/10 p-4 space-y-4 ${isResultPhase ? 'hidden' : ''}`}
+          >
             <div>
               <label htmlFor="mobile-offer-input" className="block text-xs text-slate-400 mb-2">
                 输入本轮买断报价

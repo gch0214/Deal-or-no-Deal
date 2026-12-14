@@ -19,6 +19,7 @@ interface BankerTheaterProps {
   currentNote: string;
   playerCaseNumber: number;
   bankerPhoneConnected: boolean;
+  caseCount?: number;
   onOpenPairing: () => void;
   onAnswerCall: () => void;
   onSubmitOffer: (offer: number, note: string) => void;
@@ -37,6 +38,7 @@ export const BankerTheater: React.FC<BankerTheaterProps> = ({
   currentNote,
   playerCaseNumber,
   bankerPhoneConnected,
+  caseCount,
   onOpenPairing,
   onAnswerCall,
   onSubmitOffer,
@@ -51,8 +53,8 @@ export const BankerTheater: React.FC<BankerTheaterProps> = ({
   const [inputError, setInputError] = useState('');
 
   const suggestions = useMemo(
-    () => getSuggestedOffer(remainingAmounts, roundNumber - 1, totalRounds),
-    [remainingAmounts, roundNumber, totalRounds]
+    () => getSuggestedOffer(remainingAmounts, roundNumber - 1, totalRounds, caseCount),
+    [remainingAmounts, roundNumber, totalRounds, caseCount]
   );
 
   // Dynamically choose quick-add increments matching the scale of remaining amounts

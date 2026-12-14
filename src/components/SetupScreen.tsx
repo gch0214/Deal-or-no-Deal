@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
-import { SlidersHorizontal, Play, RotateCcw, Check, Volume2, VolumeX, Smartphone } from 'lucide-react';
-import { BUILT_IN_PRESETS, ROUNDS_BY_CASE_COUNT, formatMoney } from '../data/presets';
+import { SlidersHorizontal, Play, RotateCcw, Check, Volume2, VolumeX, Smartphone, Trophy, UserRound, Zap } from 'lucide-react';
+import {
+  BUILT_IN_PRESETS,
+  ROUNDS_BY_CASE_COUNT,
+  WELFARE_BOARDS_20,
+  formatMoney,
+  sameAmountMultiset,
+  sumAmounts,
+} from '../data/presets';
 import type { CaseCountOption, CurrencySymbol } from '../types/game';
 
 import studioBackdropImg from '../assets/images/studio_stage_backdrop_1797172182483.jpg';
@@ -20,6 +27,11 @@ interface SetupScreenProps {
   onChangeCurrency: (currency: CurrencySymbol) => void;
   onChangeAmounts: (amounts: number[]) => void;
   onStartGame: () => void;
+  playerName: string;
+  playerNamePlaceholder: string;
+  onChangePlayerName: (name: string) => void;
+  leaderboardCount: number;
+  onOpenLeaderboard: () => void;
 }
 
 const CURRENCIES: { symbol: CurrencySymbol; label: string }[] = [
@@ -42,6 +54,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onChangeCurrency,
   onChangeAmounts,
   onStartGame,
+  playerName,
+  playerNamePlaceholder,
+  onChangePlayerName,
+  leaderboardCount,
+  onOpenLeaderboard,
 }) => {
   const [isEditingAmounts, setIsEditingAmounts] = useState(false);
   const [backdropFailed, setBackdropFailed] = useState(false);
@@ -51,6 +68,13 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const half = Math.ceil(amounts.length / 2);
   const leftAmounts = amounts.slice(0, half);
   const rightAmounts = amounts.slice(half);
+
+  const totalPool = sumAmounts(amounts);
+  const averagePerCase = amounts.length > 0 ? totalPool / amounts.length : 0;
+
+  const handleApplyQuickBoard = (boardAmounts: number[]) => {
+    onChangeAmounts([...boardAmounts].sort((a, b) => a - b));
+  };
 
   const handleAmountEdit = (index: number, raw: string) => {
     const cleaned = raw.replace(/[^0-9.]/g, '');
@@ -118,6 +142,15 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900/80 border border-amber-400/30 text-xs sm:text-sm text-amber-200 hover:bg-slate-800 hover:border-amber-400/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-amber-400" />
+            <span>本场荣耀榜{leaderboardCount > 0 ? `（${leaderboardCount}）` : ''}</span>
+          </button>
+
           <button
             type="button"
             onClick={onSwitchToMobileBanker}
@@ -236,8 +269,28 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </div>
             </div>
 
+            {/* Challenger nickname */}
+            <div className="pt-2 space-y-2">
+              <label htmlFor="player-name-input" className="flex items-center gap-1.5 text-sm font-semibold text-slate-300">
+                <UserRound className="w-4 h-4 text-amber-400" />
+                <span>本局挑战者</span>
+              </label>
+              <input
+                id="player-name-input"
+                type="text"
+                maxLength={16}
+                value={playerName}
+                placeholder={playerNamePlaceholder}
+                onChange={(e) => onChangePlayerName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleStartClick();
+                }}
+                className="w-full max-w-sm h-12 rounded-xl bg-slate-950/80 border border-white/15 focus:border-amber-400/70 focus:outline-none px-4 text-base text-white placeholder:text-slate-500"
+              />
+            </div>
+
             {/* Primary CTA + Phone Banker Pairing */}
-            <div className="pt-2 flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={handleStartClick}
@@ -327,6 +380,43 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </div>
             </div>
 
+            {/* 20-case welfare quick boards (only while editing custom amounts) */}
+            {isEditingAmounts && amounts.length === 20 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>福利局快捷金额板 · 一键填充</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {WELFARE_BOARDS_20.map((board) => {
+                    const active = sameAmountMultiset(board.amounts, amounts);
+                    const boardTotal = sumAmounts(board.amounts);
+                    return (
+                      <button
+                        key={board.id}
+                        type="button"
+                        onClick={() => handleApplyQuickBoard(board.amounts)}
+                        className={`text-left px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-white'
+                            : 'bg-slate-900/80 border-white/10 text-slate-300 hover:border-amber-400/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-sm font-bold whitespace-nowrap">{board.name}</span>
+                          {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{board.tagline}</div>
+                        <div className="text-[11px] text-amber-200/90 mt-1 tabular-nums">
+                          均值 {formatMoney(Math.round(boardTotal / board.amounts.length), currency)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Two-Column Preview Grid */}
             <div className="grid grid-cols-2 gap-3 flex-1 items-start">
               {/* Left Low-Tier Column */}
@@ -396,8 +486,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-xs text-slate-400 pt-3 border-t border-white/10">
-              <span>总奖池均值：{formatMoney(Math.round(amounts.reduce((a, b) => a + b, 0) / amounts.length), currency)}</span>
-              <span>最高头奖：{formatMoney(Math.max(...amounts), currency)}</span>
+              <span className="tabular-nums">
+                总奖池 <strong className="text-slate-200">{formatMoney(totalPool, currency)}</strong>
+                {' · '}单箱均值 <strong className="text-amber-300">{formatMoney(Math.round(averagePerCase), currency)}</strong>
+              </span>
+              <span className="tabular-nums">最高头奖：{formatMoney(Math.max(...amounts), currency)}</span>
             </div>
           </div>
         </div>

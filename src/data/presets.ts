@@ -42,6 +42,70 @@ export const BUILT_IN_PRESETS: PresetConfig[] = [
   },
 ];
 
+/** 20 箱「欢聚万元版」福利局快捷金额板（自定义金额编辑时一键填充） */
+export interface QuickAmountBoard {
+  id: string;
+  name: string;
+  tagline: string;
+  amounts: number[];
+}
+
+export const WELFARE_BOARDS_20: QuickAmountBoard[] = [
+  {
+    id: 'welfare-balanced',
+    name: '主力均衡福利盘',
+    tagline: '中间档齐全，节奏平稳',
+    amounts: [
+      0.01, 1, 10, 100, 500, 1000, 3000, 5000, 6000, 7000,
+      8000, 8000, 9000, 9000, 10000, 10000, 10000, 10000, 10000, 10000,
+    ],
+  },
+  {
+    id: 'welfare-elder',
+    name: '长辈稳健保底盘',
+    tagline: '高额密集，越玩越安心',
+    amounts: [
+      0.01, 1, 10, 100, 500, 4000, 5000, 6000, 7000, 7500,
+      8000, 8500, 9000, 9500, 10000, 10000, 10000, 10000, 10000, 10000,
+    ],
+  },
+  {
+    id: 'welfare-polar',
+    name: '两极心跳刺激盘',
+    tagline: '非大即小，心跳拉满',
+    amounts: [
+      0.01, 1, 5, 10, 20, 50, 100, 500, 10000, 10000,
+      10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000,
+    ],
+  },
+];
+
+export function sameAmountMultiset(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort((x, y) => x - y);
+  const sb = [...b].sort((x, y) => x - y);
+  return sa.every((v, i) => v === sb[i]);
+}
+
+/** 两位小数精度求和，避免 0.01 带来的浮点尾差 */
+export function sumAmounts(amounts: number[]): number {
+  return Math.round(amounts.reduce((acc, v) => acc + v * 100, 0)) / 100;
+}
+
+/**
+ * 20 箱 7 轮专用报价系数区间 [下限, 上限]（相对剩余期望）。
+ * 第 4 轮为黄金收网轮。
+ */
+export const ROUND_FACTORS_20: { range: [number, number]; label: string }[] = [
+  { range: [0.67, 0.73], label: '试探' },
+  { range: [0.77, 0.83], label: '加压' },
+  { range: [0.85, 0.91], label: '诱惑' },
+  { range: [1.0, 1.05], label: '黄金收网轮' },
+  { range: [0.92, 0.98], label: '惩罚贪心' },
+  { range: [0.92, 0.98], label: '步步紧逼' },
+  { range: [0.95, 1.01], label: '最后一搏' },
+];
+
 export const BANKER_QUICK_NOTES = [
   '见好就收，落袋为安！',
   '这局我很有诚意，别贪心。',
@@ -64,18 +128,25 @@ export function formatMoney(amount: number, currency: CurrencySymbol): string {
   return `${currency}${formatted}`;
 }
 
-export function getSuggestedOffer(
-  remainingAmounts: number[],
-  roundIndex: number,
-  totalRounds: number
-): {
+export interface SuggestedOffer {
   ev: number;
   min: number;
   max: number;
   conservative: number;
   fair: number;
   aggressive: number;
-} {
+  /** 建议系数区间（20 箱专用表时有值） */
+  factorLow?: number;
+  factorHigh?: number;
+  roundLabel?: string;
+}
+
+export function getSuggestedOffer(
+  remainingAmounts: number[],
+  roundIndex: number,
+  totalRounds: number,
+  caseCount?: number
+): SuggestedOffer {
   if (remainingAmounts.length === 0) {
     return { ev: 0, min: 0, max: 0, conservative: 0, fair: 0, aggressive: 0 };
   }
@@ -95,6 +166,22 @@ export function getSuggestedOffer(
     if (val >= 10) return Math.round(val);
     return Math.round(val * 100) / 100;
   };
+
+  if (caseCount === 20) {
+    const entry = ROUND_FACTORS_20[Math.min(Math.max(roundIndex, 0), ROUND_FACTORS_20.length - 1)];
+    const [low, high] = entry.range;
+    return {
+      ev,
+      min,
+      max,
+      conservative: roundNice(ev * low),
+      fair: roundNice(ev * ((low + high) / 2)),
+      aggressive: roundNice(ev * high),
+      factorLow: low,
+      factorHigh: high,
+      roundLabel: entry.label,
+    };
+  }
 
   return {
     ev,

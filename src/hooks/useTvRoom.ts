@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Peer, { type DataConnection } from 'peerjs';
+import { isEnvelopePreset } from '../data/envelope';
 import {
+  type BankerControlCommand,
+  type BankerControlResult,
   PEER_ID_PREFIX,
   WEBRTC_ICE_CONFIG,
   type PhoneToTvMessage,
@@ -30,9 +33,11 @@ function createLocalCredentials(): RoomCredentials {
 interface UseTvRoomOptions {
   enabled: boolean;
   onRemoteOffer: (offer: RemoteBankerOffer) => void;
+  /** 手机庄家的隐蔽控盘指令（信封预设 / 红包加码），同步返回是否生效 */
+  onRemoteControl: (command: BankerControlCommand) => BankerControlResult;
 }
 
-export function useTvRoom({ enabled, onRemoteOffer }: UseTvRoomOptions) {
+export function useTvRoom({ enabled, onRemoteOffer, onRemoteControl }: UseTvRoomOptions) {
   const [room, setRoom] = useState<RoomCredentials | null>(() =>
     enabled ? createLocalCredentials() : null
   );
@@ -47,6 +52,8 @@ export function useTvRoom({ enabled, onRemoteOffer }: UseTvRoomOptions) {
   const processedOfferIdsRef = useRef<Set<string>>(new Set());
   const onRemoteOfferRef = useRef(onRemoteOffer);
   onRemoteOfferRef.current = onRemoteOffer;
+  const onRemoteControlRef = useRef(onRemoteControl);
+  onRemoteControlRef.current = onRemoteControl;
 
   const regenerateRoom = useCallback(() => {
     setIsCreating(true);
@@ -150,6 +157,35 @@ export function useTvRoom({ enabled, onRemoteOffer }: UseTvRoomOptions) {
 
         if (msg.type === 'ping') {
           sendToConn(conn, { type: 'pong' });
+          return;
+        }
+
+        if (msg.type === 'banker:envelope' || msg.type === 'banker:topup') {
+          const kind = msg.type === 'banker:envelope' ? 'envelope' : 'topup';
+          const controlId = typeof msg.id === 'string' && msg.id ? msg.id : String(Date.now());
+          let command: BankerControlCommand;
+          if (msg.type === 'banker:envelope') {
+            if (!isEnvelopePreset(msg.preset)) {
+              sendToConn(conn, {
+                type: 'control:ack',
+                id: controlId,
+                kind,
+                ok: false,
+                message: '无效的信封预设',
+              });
+              return;
+            }
+            command = { kind: 'envelope', preset: msg.preset };
+          } else {
+            command = { kind: 'topup' };
+          }
+          let result: BankerControlResult;
+          try {
+            result = onRemoteControlRef.current(command);
+          } catch {
+            result = { ok: false, message: '大屏处理指令失败，请重试' };
+          }
+          sendToConn(conn, { type: 'control:ack', id: controlId, kind, ...result });
           return;
         }
 

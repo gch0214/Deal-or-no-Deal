@@ -148,6 +148,35 @@ class SoundEngine {
       this.playTone(n * 0.5, durs[idx], 'sine', 0.1, times[idx]);
     });
   }
+
+  public playEnvelopeShuffle() {
+    // Soft card riffle ticks while the 5 envelope cards shuffle
+    for (let i = 0; i < 10; i++) {
+      this.playTone(1800 + (i % 3) * 220, 0.035, 'triangle', 0.05, i * 0.11, 900);
+    }
+  }
+
+  public playCardFlip() {
+    // Paper swish + golden ping when an envelope card flips
+    this.playTone(620, 0.12, 'triangle', 0.1, 0, 1240);
+    this.playTone(1567.98, 0.28, 'sine', 0.09, 0.08);
+  }
+
+  public playEnvelopeSuspense() {
+    // Rising drum-roll style shimmer before the chosen card opens
+    for (let i = 0; i < 12; i++) {
+      this.playTone(220 + i * 18, 0.06, 'square', 0.035 + i * 0.003, i * 0.07);
+    }
+  }
+
+  public playJackpotReversal() {
+    // Big reversal: celebration fanfare layered with a bright upward sweep
+    this.playDealVictory();
+    this.playTone(392.0, 1.2, 'sawtooth', 0.06, 0.05, 1567.98);
+    this.playTone(1046.5, 0.9, 'sine', 0.1, 0.95);
+    this.playTone(1318.5, 0.9, 'sine', 0.09, 1.05);
+    this.playTone(1567.98, 1.1, 'sine', 0.09, 1.15);
+  }
 }
 
 export const soundEngine = new SoundEngine();
