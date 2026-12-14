@@ -227,49 +227,49 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      className="w-full rounded-2xl border-2 border-amber-400/55 bg-gradient-to-b from-[#131D33] via-[#0D1424] to-[#080D18] p-6 lg:p-8 space-y-6 shadow-[0_0_80px_rgba(245,158,11,0.2)]"
+      className="w-full rounded-2xl border-2 border-amber-400/55 bg-gradient-to-b from-[#131D33] via-[#0D1424] to-[#080D18] p-3 sm:p-6 lg:p-8 space-y-3 sm:space-y-6 shadow-[0_0_80px_rgba(245,158,11,0.2)]"
     >
-      <div className="text-center space-y-2">
-        <div className="inline-flex items-center gap-2 text-sm font-semibold text-amber-400">
+      <div className="text-center space-y-1 sm:space-y-2">
+        <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-amber-400">
           <Trophy className="w-4 h-4" />
           <span>{heading}</span>
         </div>
-        <h2 className={`text-2xl lg:text-3xl font-black ${verdictTone} [text-wrap:balance]`}>
+        <h2 className={`text-lg sm:text-2xl lg:text-3xl font-black ${verdictTone} [text-wrap:balance]`}>
           {verdictTitle}
         </h2>
-        <p className="text-sm text-slate-300 max-w-xl mx-auto">{verdictSub}</p>
+        <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">{verdictSub}</p>
       </div>
 
       {/* Main Comparison Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="rounded-xl bg-slate-950/90 border border-amber-400/50 p-5 text-center">
-          <div className="text-xs font-semibold text-amber-400 mb-1">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4">
+        <div className="rounded-xl bg-slate-950/90 border border-amber-400/50 p-2.5 sm:p-5 text-center">
+          <div className="text-[10px] sm:text-xs font-semibold text-amber-400 mb-1">
             {wonViaDeal ? '最终成交收益（DEAL）' : swappedCase ? `换箱后赢得（#${swappedCase.caseNumber} 号箱）` : `坚守到底赢得（#${playerCase.caseNumber} 号箱）`}
           </div>
-          <div className="font-display text-5xl lg:text-6xl font-bold text-amber-300 tabular-nums">
+          <div className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold text-amber-300 tabular-nums">
             {formatMoney(finalWinAmount, currency)}
           </div>
         </div>
 
-        <div className="rounded-xl bg-slate-900/80 border border-white/15 p-5 text-center">
-          <div className="text-xs font-semibold text-slate-400 mb-1">
+        <div className="rounded-xl bg-slate-900/80 border border-white/15 p-2.5 sm:p-5 text-center">
+          <div className="text-[10px] sm:text-xs font-semibold text-slate-400 mb-1">
             开场选中的 #{playerCase.caseNumber} 号幸运箱原值
           </div>
-          <div className="font-display text-5xl lg:text-6xl font-bold text-white tabular-nums">
+          <div className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold text-white tabular-nums">
             {formatMoney(playerCase.amount, currency)}
           </div>
         </div>
       </div>
 
-      {/* Offer History Timeline */}
-      {offerHistory.length > 0 && (
-        <div className="rounded-xl bg-slate-950/60 border border-white/10 p-4 space-y-2">
+      {/* Offer History Timeline (hidden on the compact preliminary-result page) */}
+      {offerHistory.length > 0 && !footer && (
+        <div className="rounded-xl bg-slate-950/60 border border-white/10 p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
           <div className="text-xs font-semibold text-slate-400">庄家出价全记录</div>
           <div className="flex flex-wrap gap-2">
             {offerHistory.map((item) => (
               <div
                 key={item.round}
-                className={`px-3 py-1.5 rounded-lg border text-xs tabular-nums ${
+                className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs tabular-nums ${
                   item.decision === 'DEAL'
                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 font-bold'
                     : 'bg-slate-900 border-white/10 text-slate-300'
@@ -283,7 +283,7 @@ export const GameOverStage: React.FC<GameOverStageProps> = ({
       )}
 
       {/* Expandable Full Board Reveal */}
-      <div className="space-y-3">
+      <div className={`space-y-2 sm:space-y-3 ${footer ? 'hidden' : ''}`}>
         <button
           type="button"
           onClick={() => setShowAllCases((prev) => !prev)}

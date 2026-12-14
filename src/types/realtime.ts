@@ -1,6 +1,7 @@
 import type {
   BankerOfferRecord,
   CurrencySymbol,
+  EnvelopeOfferDecision,
   EnvelopeOutcome,
   EnvelopePreset,
   GamePhase,
@@ -37,6 +38,10 @@ export interface RoomGameSnapshot {
   /** —— 以下为庄家私密控盘字段，只同步到手机，大屏不渲染 —— */
   envelopeEnabled: boolean;
   envelopePreset: EnvelopePreset;
+  /** 庄家是否送出信封（PENDING = 结算时由庄家现场决定） */
+  envelopeOffer: EnvelopeOfferDecision;
+  /** 本局庄家选择不送信封 */
+  envelopeSkipped: boolean;
   /** 初步结算金额（成交价或开出的箱子金额） */
   baseWinAmount: number | null;
   envelopeOutcome: EnvelopeOutcome | null;
@@ -69,11 +74,15 @@ export type PhoneToTvMessage =
   | { type: 'banker:offer'; id: string; amount: number; note: string; roundNumber: number }
   | { type: 'banker:envelope'; id: string; preset: EnvelopePreset }
   | { type: 'banker:topup'; id: string }
+  | { type: 'banker:envelope-offer'; id: string; decision: EnvelopeOfferDecision }
   | { type: 'ping' };
 
 export type BankerControlCommand =
   | { kind: 'envelope'; preset: EnvelopePreset }
-  | { kind: 'topup' };
+  | { kind: 'topup' }
+  | { kind: 'offer'; decision: EnvelopeOfferDecision };
+
+export type ControlKind = 'envelope' | 'topup' | 'offer';
 
 export interface BankerControlResult {
   ok: boolean;
@@ -84,7 +93,7 @@ export type TvToPhoneMessage =
   | { type: 'joined'; roomCode: string; snapshot: RoomGameSnapshot | null }
   | { type: 'room:state'; snapshot: RoomGameSnapshot }
   | { type: 'offer:ack'; id: string; ok: boolean; message?: string }
-  | { type: 'control:ack'; id: string; kind: 'envelope' | 'topup'; ok: boolean; message?: string }
+  | { type: 'control:ack'; id: string; kind: ControlKind; ok: boolean; message?: string }
   | { type: 'error'; message: string }
   | { type: 'pong' };
 

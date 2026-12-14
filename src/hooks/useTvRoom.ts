@@ -160,8 +160,17 @@ export function useTvRoom({ enabled, onRemoteOffer, onRemoteControl }: UseTvRoom
           return;
         }
 
-        if (msg.type === 'banker:envelope' || msg.type === 'banker:topup') {
-          const kind = msg.type === 'banker:envelope' ? 'envelope' : 'topup';
+        if (
+          msg.type === 'banker:envelope' ||
+          msg.type === 'banker:topup' ||
+          msg.type === 'banker:envelope-offer'
+        ) {
+          const kind =
+            msg.type === 'banker:envelope'
+              ? 'envelope'
+              : msg.type === 'banker:topup'
+                ? 'topup'
+                : 'offer';
           const controlId = typeof msg.id === 'string' && msg.id ? msg.id : String(Date.now());
           let command: BankerControlCommand;
           if (msg.type === 'banker:envelope') {
@@ -176,6 +185,19 @@ export function useTvRoom({ enabled, onRemoteOffer, onRemoteControl }: UseTvRoom
               return;
             }
             command = { kind: 'envelope', preset: msg.preset };
+          } else if (msg.type === 'banker:envelope-offer') {
+            const decision = msg.decision;
+            if (decision !== 'PENDING' && decision !== 'OFFER' && decision !== 'SKIP') {
+              sendToConn(conn, {
+                type: 'control:ack',
+                id: controlId,
+                kind,
+                ok: false,
+                message: '无效的信封发放指令',
+              });
+              return;
+            }
+            command = { kind: 'offer', decision };
           } else {
             command = { kind: 'topup' };
           }

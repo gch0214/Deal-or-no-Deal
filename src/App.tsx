@@ -25,6 +25,7 @@ import type {
   BriefcaseItem,
   CaseCountOption,
   CurrencySymbol,
+  EnvelopeOfferDecision,
   EnvelopeOutcome,
   EnvelopePreset,
   GamePhase,
@@ -48,6 +49,8 @@ import { BankerPairingModal } from './components/BankerPairingModal';
 import { MobileBankerConsole } from './components/MobileBankerConsole';
 import {
   EnvelopeInvitation,
+  EnvelopeSkipNotice,
+  EnvelopeWaiting,
   EnvelopePickStage,
   FinalSettlementStage,
 } from './components/EnvelopeStage';
@@ -137,6 +140,8 @@ export default function App() {
   const envelopePresetRef = useRef<EnvelopePreset>('AUTO');
   const [envelopeOutcome, setEnvelopeOutcome] = useState<EnvelopeOutcome | null>(null);
   const [envelopeDeclined, setEnvelopeDeclined] = useState(false);
+  const [envelopeOffer, setEnvelopeOffer] = useState<EnvelopeOfferDecision>('PENDING');
+  const [envelopeSkipped, setEnvelopeSkipped] = useState(false);
   const [redPacketBonus, setRedPacketBonus] = useState(0);
 
   // 挑战者昵称 & 本场荣耀榜
@@ -154,6 +159,7 @@ export default function App() {
     phase: phase as GamePhase,
     envelopeEnabled: false,
     envelopeLocked: false,
+    effectiveOffer: 'PENDING' as EnvelopeOfferDecision,
     totalWin: 0,
     redPacketBonus: 0,
   });
@@ -184,6 +190,27 @@ export default function App() {
       const st = controlStateRef.current;
       if (!st.envelopeEnabled) {
         return { ok: false, message: '当前赛制未启用福利局（仅 20 箱欢聚万元版）' };
+      }
+
+      if (command.kind === 'offer') {
+        if (st.phase === 'SETUP') {
+          return { ok: false, message: '请在大屏开局后再决定是否发信封' };
+        }
+        if (st.envelopeLocked || st.phase === 'ENVELOPE_PICK') {
+          return { ok: false, message: '本局信封环节已结束，无法再修改' };
+        }
+        if (st.phase === 'PRELIM_RESULT' && st.effectiveOffer !== 'PENDING') {
+          return { ok: false, message: '大屏已经公布了本局安排，无法再修改' };
+        }
+        controlStateRef.current = {
+          ...st,
+          effectiveOffer: st.phase === 'PRELIM_RESULT' ? command.decision : st.effectiveOffer,
+        };
+        setEnvelopeOffer(command.decision);
+        if (command.decision === 'OFFER' && st.phase === 'PRELIM_RESULT') {
+          soundEngine.playOfferReveal();
+        }
+        return { ok: true };
       }
 
       if (command.kind === 'envelope') {
@@ -306,6 +333,8 @@ export default function App() {
     setEnvelopePreset('AUTO');
     setEnvelopeOutcome(null);
     setEnvelopeDeclined(false);
+    setEnvelopeOffer('PENDING');
+    setEnvelopeSkipped(false);
     setRedPacketBonus(0);
     gameIdRef.current = newGameId();
     const typed = (nicknameOverride ?? playerNameInput).trim().slice(0, 16);
@@ -322,10 +351,16 @@ export default function App() {
   const envelopeBonus = envelopeOutcome?.bonus ?? 0;
   const totalWinAmount = roundCents(finalWinAmount + envelopeBonus + redPacketBonus);
 
+  // No phone connected → the TV offers the envelope by itself so the show never stalls
+  const effectiveEnvelopeOffer: EnvelopeOfferDecision =
+    envelopeOffer !== 'PENDING' ? envelopeOffer : tvRoom.bankerCount === 0 ? 'OFFER' : 'PENDING';
+
   controlStateRef.current = {
     phase,
     envelopeEnabled,
-    envelopeLocked: envelopeOutcome !== null || envelopeDeclined || phase === 'GAME_OVER',
+    effectiveOffer: effectiveEnvelopeOffer,
+    envelopeLocked:
+      envelopeOutcome !== null || envelopeDeclined || envelopeSkipped || phase === 'GAME_OVER',
     totalWin: totalWinAmount,
     redPacketBonus,
   };
@@ -422,6 +457,8 @@ export default function App() {
       playerName: currentPlayerName,
       envelopeEnabled,
       envelopePreset,
+      envelopeOffer,
+      envelopeSkipped,
       baseWinAmount: isResultPhase ? finalWinAmount : null,
       envelopeOutcome,
       envelopeDeclined,
@@ -456,6 +493,8 @@ export default function App() {
     currentPlayerName,
     envelopeEnabled,
     envelopePreset,
+    envelopeOffer,
+    envelopeSkipped,
     envelopeOutcome,
     envelopeDeclined,
     redPacketBonus,
@@ -722,6 +761,13 @@ export default function App() {
     setPhase('ENVELOPE_PICK');
   };
 
+  // Banker chose not to offer the envelope this game
+  const handleSkipEnvelope = () => {
+    soundEngine.playDealVictory();
+    setEnvelopeSkipped(true);
+    setPhase('GAME_OVER');
+  };
+
   const handleDeclineEnvelope = () => {
     soundEngine.playDealVictory();
     setEnvelopeDeclined(true);
@@ -824,8 +870,11 @@ export default function App() {
     stageHeadline = `演练看戏模式 · 场上还剩 ${unopenedNonPlayerCases.length} 个箱子`;
     stageSubline = '点击剩余箱子看看命运原本的剧本，随时可一键揭晓幸运箱';
   } else if (phase === 'PRELIM_RESULT') {
-    stageHeadline = `初步结算 ${formatMoney(finalWinAmount, currency)} · 21 号神秘信封`;
-    stageSubline = '家庭福利局：本信封只奖不罚，是否开启？';
+    stageHeadline = `初步结算 ${formatMoney(finalWinAmount, currency)}`;
+    stageSubline =
+      effectiveEnvelopeOffer === 'OFFER'
+        ? '家庭福利局：本信封只奖不罚，是否开启？'
+        : '等待主持人宣布';
   } else if (phase === 'ENVELOPE_PICK') {
     stageHeadline = '21 号神秘信封 · 亲手抽取命运之卡';
     stageSubline = '5 张卡牌洗乱后由挑战者亲自点选';
@@ -854,10 +903,16 @@ export default function App() {
       </div>
 
       {/* Broadcast Top Header */}
-      <header className="relative z-20 flex items-center justify-between gap-6 px-5 lg:px-8 py-3.5 border-b border-white/10 bg-[#070B14]/80 backdrop-blur-md">
-        <div className="font-display text-lg lg:text-xl font-bold tracking-wider text-amber-400 whitespace-nowrap shrink-0">
-          DEAL OR NO DEAL · 一掷千金
+      <header className="relative z-20 flex items-center justify-between gap-2 sm:gap-6 px-3 sm:px-5 lg:px-8 py-2 sm:py-3.5 border-b border-white/10 bg-[#070B14]/80 backdrop-blur-md">
+        <div className="font-display text-base sm:text-lg lg:text-xl font-bold tracking-wider text-amber-400 whitespace-nowrap shrink-0">
+          <span className="hidden sm:inline">DEAL OR NO DEAL · </span>一掷千金
         </div>
+
+        {currentPlayerName && (
+          <span className="md:hidden min-w-0 truncate px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-[11px] font-bold text-amber-200">
+            {currentPlayerName}
+          </span>
+        )}
 
         <div className="hidden md:flex items-center gap-3 text-sm text-slate-300 truncate">
           {currentPlayerName && (
@@ -878,7 +933,7 @@ export default function App() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setIsPairingOpen(true)}
@@ -890,7 +945,7 @@ export default function App() {
             title="用手机扫码连接庄家控制台"
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>
+            <span className="hidden sm:inline">
               {tvRoom.bankerCount > 0
                 ? `手机庄家在线 (${tvRoom.bankerCount})`
                 : '手机庄家配对'}
@@ -940,7 +995,7 @@ export default function App() {
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900/90 border border-white/10 text-xs font-medium text-slate-300 hover:text-white hover:border-white/25 transition-colors whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>重开 / 设置</span>
+              <span className="hidden sm:inline">重开 / 设置</span>
             </button>
           ) : (
             <div className="flex items-center gap-1.5 bg-slate-900 border border-amber-400/50 rounded-lg px-2 py-1">
@@ -977,22 +1032,28 @@ export default function App() {
       </header>
 
       {/* Main 3-Column Broadcast TV Stage */}
-      <main className="relative z-10 flex-1 w-full max-w-[1600px] mx-auto px-4 lg:px-7 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+      <main className="relative z-10 flex-1 w-full max-w-[1600px] mx-auto px-2.5 sm:px-4 lg:px-7 py-2.5 sm:py-4 xl:py-5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-5 lg:gap-6 items-start">
+        {/* Phone / tablet: compact side-by-side money boards under the stage */}
+        <div className="order-2 lg:hidden grid grid-cols-2 gap-2 sm:gap-3">
+          <MoneyBoard side="left" slots={leftSlots} currency={currency} variant="grid" />
+          <MoneyBoard side="right" slots={rightSlots} currency={currency} variant="grid" />
+        </div>
+
         {/* Left Money Board (Low Tier) */}
-        <div className="order-2 lg:order-1 lg:col-span-2 xl:col-span-2">
+        <div className="hidden lg:block lg:order-1 lg:col-span-2 xl:col-span-2">
           <MoneyBoard side="left" slots={leftSlots} currency={currency} />
         </div>
 
         {/* Center Stage */}
-        <section className="order-1 lg:order-2 lg:col-span-8 xl:col-span-8 flex flex-col gap-5 min-h-[540px]">
+        <section className="order-1 lg:order-2 lg:col-span-8 xl:col-span-8 flex flex-col gap-2.5 sm:gap-5 lg:min-h-[540px]">
           {/* Dynamic Stage Prompt Banner */}
           {!isBankerPhase && !isResultPhase && (
-            <div className="rounded-2xl bg-[#0E1629]/90 border border-white/10 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="text-2xl lg:text-3xl font-black text-white tracking-tight">
+            <div className="rounded-xl sm:rounded-2xl bg-[#0E1629]/90 border border-white/10 px-3 sm:px-6 py-2 sm:py-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-2xl lg:text-3xl font-black text-white tracking-tight">
                   {stageHeadline}
                 </h1>
-                <p className="text-xs lg:text-sm text-slate-400 mt-1">{stageSubline}</p>
+                <p className="hidden sm:block text-xs lg:text-sm text-slate-400 mt-1">{stageSubline}</p>
               </div>
 
               {phase === 'OPEN_CASES' && (
@@ -1002,7 +1063,7 @@ export default function App() {
                     return (
                       <div
                         key={idx}
-                        className={`w-3.5 h-3.5 rounded-full border transition-colors ${
+                        className={`w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 rounded-full border transition-colors ${
                           done
                             ? 'bg-amber-400 border-amber-200'
                             : 'bg-slate-900 border-slate-600'
@@ -1011,7 +1072,7 @@ export default function App() {
                       />
                     );
                   })}
-                  <span className="ml-2 font-display text-lg font-bold text-amber-300 tabular-nums">
+                  <span className="ml-1 sm:ml-2 font-display text-base sm:text-lg font-bold text-amber-300 tabular-nums">
                     {openedInCurrentRound}/{currentRoundTarget}
                   </span>
                 </div>
@@ -1021,7 +1082,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleRevealAllAfterDeal}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-sm hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Eye className="w-4 h-4" />
                   <span>直接揭晓幸运箱</span>
@@ -1084,12 +1145,18 @@ export default function App() {
               onBackToSetup={goToNextPlayer}
               heading="本局初步结算"
               footer={
-                <EnvelopeInvitation
-                  baseAmount={finalWinAmount}
-                  currency={currency}
-                  onOpen={handleOpenEnvelope}
-                  onDecline={handleDeclineEnvelope}
-                />
+                effectiveEnvelopeOffer === 'OFFER' ? (
+                  <EnvelopeInvitation
+                    baseAmount={finalWinAmount}
+                    currency={currency}
+                    onOpen={handleOpenEnvelope}
+                    onDecline={handleDeclineEnvelope}
+                  />
+                ) : effectiveEnvelopeOffer === 'SKIP' ? (
+                  <EnvelopeSkipNotice onContinue={handleSkipEnvelope} />
+                ) : (
+                  <EnvelopeWaiting />
+                )
               }
             />
           )}
@@ -1139,7 +1206,7 @@ export default function App() {
             phase === 'PLAYOUT_OPENING' ||
             phase === 'PLAYOUT_REVEAL') && (
             <>
-              <div className="flex-1 flex items-center justify-center py-1">
+              <div className="flex-1 flex items-center justify-center sm:py-1">
                 <BriefcaseGrid
                   cases={cases}
                   currency={currency}
@@ -1163,7 +1230,7 @@ export default function App() {
         </section>
 
         {/* Right Money Board (High Tier) */}
-        <div className="order-3 lg:col-span-2 xl:col-span-2">
+        <div className="hidden lg:block lg:order-3 lg:col-span-2 xl:col-span-2">
           <MoneyBoard side="right" slots={rightSlots} currency={currency} />
         </div>
       </main>

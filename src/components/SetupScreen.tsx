@@ -130,9 +130,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-8 px-6 lg:px-12 py-5 border-b border-white/10">
-        <div className="font-display text-xl lg:text-2xl font-bold tracking-wider text-amber-400 whitespace-nowrap shrink-0">
-          DEAL OR NO DEAL · 一掷千金
+      <header className="relative z-10 flex items-center justify-between gap-2 sm:gap-8 px-3 sm:px-6 lg:px-12 py-2 sm:py-4 xl:py-5 border-b border-white/10">
+        <div className="font-display text-base sm:text-xl lg:text-2xl font-bold tracking-wider text-amber-400 whitespace-nowrap shrink-0">
+          <span className="hidden sm:inline">DEAL OR NO DEAL · </span>一掷千金
         </div>
 
         <div className="hidden md:flex items-center gap-4 text-sm text-slate-400 whitespace-nowrap">
@@ -141,29 +141,30 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           <span>真人庄家实时出价</span>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900/80 border border-amber-400/30 text-xs sm:text-sm text-amber-200 hover:bg-slate-800 hover:border-amber-400/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg bg-slate-900/80 border border-amber-400/30 text-xs sm:text-sm text-amber-200 hover:bg-slate-800 hover:border-amber-400/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="w-4 h-4 text-amber-400" />
-            <span>本场荣耀榜{leaderboardCount > 0 ? `（${leaderboardCount}）` : ''}</span>
+            <span className="hidden sm:inline">本场荣耀榜</span>
+            {leaderboardCount > 0 && <span className="tabular-nums">{`（${leaderboardCount}）`}</span>}
           </button>
 
           <button
             type="button"
             onClick={onSwitchToMobileBanker}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900/80 border border-white/10 text-xs sm:text-sm text-slate-200 hover:bg-slate-800 hover:border-amber-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg bg-slate-900/80 border border-white/10 text-xs sm:text-sm text-slate-200 hover:bg-slate-800 hover:border-amber-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Smartphone className="w-4 h-4 text-amber-400" />
-            <span>我是手机庄家</span>
+            <span className="hidden sm:inline">我是手机庄家</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleSound}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900/80 border border-white/10 text-xs sm:text-sm text-slate-200 hover:bg-slate-800 hover:border-amber-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-lg bg-slate-900/80 border border-white/10 text-xs sm:text-sm text-slate-200 hover:bg-slate-800 hover:border-amber-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             aria-label={soundEnabled ? '关闭音效' : '开启音效'}
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-amber-400" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
@@ -173,21 +174,21 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 w-full max-w-[1380px] mx-auto px-6 lg:px-12 py-8 lg:py-10 flex flex-col justify-center">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+      <main className="relative z-10 flex-1 w-full max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-12 py-3 sm:py-6 lg:py-5 xl:py-10 flex flex-col justify-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-6 lg:gap-10 items-stretch">
           {/* Left Column: Show Intro, Preset Selector, Rules, Start CTA */}
-          <div className="lg:col-span-6 flex flex-col justify-between gap-8">
-            <div className="space-y-4">
-              <h1 className="text-4xl lg:text-5xl font-black tracking-tight text-white leading-tight [text-wrap:balance]">
+          <div className="lg:col-span-6 flex flex-col justify-between gap-3 sm:gap-5 xl:gap-8">
+            <div className="space-y-2 sm:space-y-4">
+              <h1 className="text-2xl sm:text-4xl xl:text-5xl font-black tracking-tight text-white leading-tight [text-wrap:balance]">
                 挑中幸运箱，与<span className="text-amber-400">庄家</span>心理博弈
               </h1>
-              <p className="text-base lg:text-lg text-slate-300 leading-relaxed max-w-xl">
+              <p className="hidden md:block text-base lg:text-lg text-slate-300 leading-relaxed max-w-xl">
                 把客厅电视变成演播厅。挑战者挑出 1 个幸运箱后逐轮开箱排雷，每轮结束由你作为庄家亲自输入报价，全家围观拍板成交还是继续搏大奖。
               </p>
             </div>
 
             {/* Preset Selection */}
-            <div className="space-y-3">
+            <div className="space-y-2 sm:space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-300">选择赛制与箱子规模</h2>
                 <span className="text-xs text-slate-400 tabular-nums">
@@ -195,7 +196,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 {BUILT_IN_PRESETS.map((preset) => {
                   const active = preset.id === selectedPresetId;
                   return (
@@ -206,14 +207,14 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                         onSelectPreset(preset.id);
                         setIsEditingAmounts(false);
                       }}
-                      className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                      className={`text-left p-2 sm:p-4 rounded-xl border transition-all cursor-pointer ${
                         active
                           ? 'bg-amber-500/15 border-amber-400 text-white shadow-[0_0_24px_rgba(245,158,11,0.18)]'
                           : 'bg-slate-900/70 border-white/10 text-slate-300 hover:bg-slate-800/80 hover:border-white/25'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="font-bold text-base whitespace-nowrap">{preset.name}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 sm:mb-1.5">
+                        <span className="font-bold text-sm sm:text-base whitespace-nowrap">{preset.name}</span>
                         <span
                           className={`font-display text-sm font-semibold tabular-nums ${
                             active ? 'text-amber-300' : 'text-slate-400'
@@ -222,7 +223,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                           {preset.amounts.length}箱
                         </span>
                       </div>
-                      <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+                      <p className="hidden sm:block text-xs text-slate-400 leading-relaxed line-clamp-2">
                         最高 {formatMoney(Math.max(...preset.amounts), preset.currency)} · {preset.rounds.length} 轮出价
                       </p>
                     </button>
@@ -232,8 +233,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
 
             {/* Currency & Compact Rules */}
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
+            <div className="space-y-3 sm:space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pt-2 border-t border-white/10">
                 <span className="text-sm font-medium text-slate-300">金额单位</span>
                 <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-900/90 border border-white/10">
                   {CURRENCIES.map((c) => (
@@ -241,7 +242,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                       key={c.symbol}
                       type="button"
                       onClick={() => onChangeCurrency(c.symbol)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-2 sm:px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                         currency === c.symbol
                           ? 'bg-amber-500 text-slate-950 font-bold'
                           : 'text-slate-400 hover:text-white'
@@ -253,7 +254,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 text-xs text-slate-400 pt-2">
+              <div className="hidden lg:grid grid-cols-3 gap-4 text-xs text-slate-400 pt-2">
                 <div>
                   <div className="text-slate-200 font-semibold mb-1">01. 选幸运箱</div>
                   <div>开场先锁 1 个底箱，直至最后揭晓。</div>
@@ -270,8 +271,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
 
             {/* Challenger nickname */}
-            <div className="pt-2 space-y-2">
-              <label htmlFor="player-name-input" className="flex items-center gap-1.5 text-sm font-semibold text-slate-300">
+            <div className="sm:pt-2 space-y-1.5 sm:space-y-2">
+              <label htmlFor="player-name-input" className="hidden sm:flex items-center gap-1.5 text-sm font-semibold text-slate-300">
                 <UserRound className="w-4 h-4 text-amber-400" />
                 <span>本局挑战者</span>
               </label>
@@ -285,7 +286,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleStartClick();
                 }}
-                className="w-full max-w-sm h-12 rounded-xl bg-slate-950/80 border border-white/15 focus:border-amber-400/70 focus:outline-none px-4 text-base text-white placeholder:text-slate-500"
+                className="w-full max-w-sm h-10 sm:h-12 rounded-xl bg-slate-950/80 border border-white/15 focus:border-amber-400/70 focus:outline-none px-4 text-base text-white placeholder:text-slate-500"
               />
             </div>
 
@@ -294,16 +295,17 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               <button
                 type="button"
                 onClick={handleStartClick}
-                className="flex-1 sm:flex-none min-w-[240px] flex items-center justify-center gap-3 px-8 py-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-slate-950 font-black text-lg tracking-wide shadow-[0_10px_35px_rgba(245,158,11,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
+                className="flex-1 sm:flex-none sm:min-w-[240px] flex items-center justify-center gap-2 sm:gap-3 px-4 sm:px-8 py-3 sm:py-4 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-slate-950 font-black text-lg tracking-wide shadow-[0_10px_35px_rgba(245,158,11,0.35)] hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
               >
                 <Play className="w-5 h-5 fill-slate-950" />
-                <span>开启舞台 · 开始游戏</span>
+                <span className="sm:hidden">开始游戏</span>
+                <span className="hidden sm:inline">开启舞台 · 开始游戏</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenPairing}
-                className={`flex items-center justify-center gap-2 px-5 py-4 rounded-xl border font-bold text-sm transition-all cursor-pointer whitespace-nowrap ${
+                className={`flex items-center justify-center gap-2 px-3 sm:px-5 py-3 sm:py-4 rounded-xl border font-bold text-sm transition-all cursor-pointer whitespace-nowrap ${
                   bankerPhoneCount > 0
                     ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/25'
                     : 'bg-slate-900/90 border-white/15 text-slate-200 hover:border-amber-400/50 hover:text-amber-300'
@@ -320,11 +322,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </div>
 
           {/* Right Column: Live Money Board Preview & Custom Prize Editor */}
-          <div className="lg:col-span-6 bg-[#0D1424]/90 border border-white/10 rounded-2xl p-6 flex flex-col justify-between gap-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div className="lg:col-span-6 bg-[#0D1424]/90 border border-white/10 rounded-2xl p-3 sm:p-6 lg:p-5 xl:p-6 flex flex-col justify-between gap-2.5 sm:gap-5 lg:gap-3 xl:gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-2 sm:pb-4 border-b border-white/10">
               <div>
-                <h2 className="text-lg font-bold text-white">本局奖金分布板</h2>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <h2 className="text-base sm:text-lg font-bold text-white">本局奖金分布板</h2>
+                <p className="hidden sm:block text-xs text-slate-400 mt-0.5">
                   开局后将随机装入 {amounts.length} 个密封手提箱，支持随时自定义金额
                 </p>
               </div>
@@ -387,7 +389,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   <Zap className="w-3.5 h-3.5" />
                   <span>福利局快捷金额板 · 一键填充</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   {WELFARE_BOARDS_20.map((board) => {
                     const active = sameAmountMultiset(board.amounts, amounts);
                     const boardTotal = sumAmounts(board.amounts);
@@ -396,17 +398,17 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                         key={board.id}
                         type="button"
                         onClick={() => handleApplyQuickBoard(board.amounts)}
-                        className={`text-left px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                        className={`text-left px-2 sm:px-3 py-1.5 sm:py-2.5 rounded-xl border transition-colors cursor-pointer ${
                           active
                             ? 'bg-amber-500/20 border-amber-400 text-white'
                             : 'bg-slate-900/80 border-white/10 text-slate-300 hover:border-amber-400/50'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-sm font-bold whitespace-nowrap">{board.name}</span>
+                          <span className="text-xs sm:text-sm font-bold sm:whitespace-nowrap">{board.name}</span>
                           {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{board.tagline}</div>
+                        <div className="hidden sm:block text-[11px] text-slate-400 mt-0.5">{board.tagline}</div>
                         <div className="text-[11px] text-amber-200/90 mt-1 tabular-nums">
                           均值 {formatMoney(Math.round(boardTotal / board.amounts.length), currency)}
                         </div>
@@ -418,16 +420,16 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             )}
 
             {/* Two-Column Preview Grid */}
-            <div className="grid grid-cols-2 gap-3 flex-1 items-start">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 flex-1 items-start">
               {/* Left Low-Tier Column */}
-              <div className="space-y-1.5">
+              <div className="space-y-1 lg:space-y-1.5">
                 <div className="text-xs font-medium text-blue-300/90 px-1 pb-1">
                   低额区（共 {leftAmounts.length} 项）
                 </div>
                 {leftAmounts.map((val, idx) => (
                   <div
                     key={`left-${idx}`}
-                    className="flex items-center justify-between px-3 py-1.5 rounded-md bg-blue-600/20 border border-blue-500/30"
+                    className="flex items-center justify-between px-2 sm:px-3 py-0.5 xl:py-1.5 rounded-md bg-blue-600/20 border border-blue-500/30"
                   >
                     <span className="text-[11px] text-blue-300/70 tabular-nums w-5">
                       {idx + 1}
@@ -451,7 +453,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </div>
 
               {/* Right High-Tier Column */}
-              <div className="space-y-1.5">
+              <div className="space-y-1 lg:space-y-1.5">
                 <div className="text-xs font-medium text-amber-300/90 px-1 pb-1">
                   高额大奖区（共 {rightAmounts.length} 项）
                 </div>
@@ -460,7 +462,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   return (
                     <div
                       key={`right-${idx}`}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-md bg-amber-500/20 border border-amber-500/35"
+                      className="flex items-center justify-between px-2 sm:px-3 py-0.5 xl:py-1.5 rounded-md bg-amber-500/20 border border-amber-500/35"
                     >
                       <span className="text-[11px] text-amber-300/70 tabular-nums w-5">
                         {globalIdx + 1}

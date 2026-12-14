@@ -136,60 +136,130 @@ export const EnvelopeInvitation: React.FC<EnvelopeInvitationProps> = ({
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.25 }}
-      className="rounded-2xl border-2 border-amber-300/70 bg-gradient-to-b from-amber-500/15 via-[#1A1626] to-[#0D1424] p-5 lg:p-6 space-y-5 shadow-[0_0_60px_rgba(245,158,11,0.25)]"
+      className="rounded-2xl border-2 border-amber-300/70 bg-gradient-to-b from-amber-500/15 via-[#1A1626] to-[#0D1424] p-3 sm:p-5 lg:p-6 space-y-3 sm:space-y-5 shadow-[0_0_60px_rgba(245,158,11,0.25)]"
     >
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex items-center gap-3 sm:gap-4">
         <motion.div
           animate={{ rotate: [0, -4, 4, -2, 0], y: [0, -3, 0] }}
           transition={{ duration: 2.4, repeat: Infinity, repeatDelay: 1 }}
-          className="w-20 h-24 shrink-0"
+          className="w-12 h-16 sm:w-20 sm:h-24 shrink-0"
         >
           <CardBack />
         </motion.div>
-        <div className="flex-1 min-w-[220px]">
-          <div className="text-sm font-semibold text-amber-300 flex items-center gap-1.5">
+        <div className="flex-1 min-w-0">
+          <div className="text-xs sm:text-sm font-semibold text-amber-300 flex items-center gap-1.5">
             <Sparkles className="w-4 h-4" />
             <span>终极加赛 · 21 号神秘信封</span>
           </div>
-          <h3 className="text-2xl lg:text-3xl font-black text-white mt-1">
+          <h3 className="text-base sm:text-2xl xl:text-3xl font-black text-white sm:mt-1 leading-snug">
             家庭福利局：本信封只奖不罚，是否开启？
           </h3>
-          <p className="text-sm text-slate-300 mt-1">
-            当前已获奖金 <strong className="text-amber-300 font-display text-lg tabular-nums">{formatMoney(baseAmount, currency)}</strong>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1">
+            当前已获奖金 <strong className="text-amber-300 font-display text-base sm:text-lg tabular-nums">{formatMoney(baseAmount, currency)}</strong>
             ，开启后将从下列 5 张卡中亲手抽取 1 张叠加到奖金上。
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-5 gap-2 lg:gap-3">
+      {/* Tablet / TV: mini cards */}
+      <div className="hidden sm:grid grid-cols-5 gap-2 lg:gap-3">
         {ENVELOPE_CARDS.map((card) => (
-          <div key={card.id} className="h-28 lg:h-32">
+          <div key={card.id} className="h-28 xl:h-32">
             <CardFace id={card.id} currency={currency} compact />
           </div>
         ))}
       </div>
+      {/* Phone: readable pills */}
+      <div className="sm:hidden flex flex-wrap gap-1.5">
+        {ENVELOPE_CARDS.map((card) => (
+          <span
+            key={card.id}
+            className={`px-2.5 py-1 rounded-full border bg-gradient-to-b text-xs font-bold text-white ${cardAccent(card.id)}`}
+          >
+            {card.id === 'FLOOR'
+              ? '逆天改命 · 保底补齐 ¥5,500'
+              : card.id === 'PLUS_0'
+                ? '保持不变 +0'
+                : `加码 +${formatMoney(Number(card.shortLabel.replace(/[^0-9]/g, '')), currency)}`}
+          </span>
+        ))}
+      </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
         <button
           type="button"
           onClick={onOpen}
-          className="flex items-center justify-center gap-2 py-4 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-slate-950 font-black text-lg hover:brightness-110 transition-all cursor-pointer shadow-[0_10px_30px_rgba(245,158,11,0.35)]"
+          className="flex items-center justify-center gap-1.5 sm:gap-2 py-3 sm:py-4 px-2 sm:px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-slate-950 font-black text-base sm:text-lg hover:brightness-110 transition-all cursor-pointer shadow-[0_10px_30px_rgba(245,158,11,0.35)]"
         >
           <Mail className="w-5 h-5" />
-          <span>开启 21 号神秘信封</span>
+          <span className="sm:hidden">开启信封</span>
+          <span className="hidden sm:inline">开启 21 号神秘信封</span>
         </button>
         <button
           type="button"
           onClick={onDecline}
-          className="flex items-center justify-center gap-2 py-4 px-6 rounded-xl bg-slate-800 border border-white/15 text-white font-bold text-lg hover:bg-slate-700 transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1.5 sm:gap-2 py-3 sm:py-4 px-2 sm:px-6 rounded-xl bg-slate-800 border border-white/15 text-white font-bold text-base sm:text-lg hover:bg-slate-700 transition-colors cursor-pointer"
         >
           <Wallet className="w-5 h-5" />
-          <span>见好就收，直接结算</span>
+          <span>见好就收<span className="hidden sm:inline">，直接结算</span></span>
         </button>
       </div>
     </motion.div>
   );
 };
+
+/** Shown while the banker (on the phone) has not yet announced the envelope decision */
+export const EnvelopeWaiting: React.FC = () => (
+  <motion.div
+    initial={{ opacity: 0, y: 12 }}
+    animate={{ opacity: 1, y: 0 }}
+    className="rounded-2xl border border-amber-300/40 bg-gradient-to-r from-[#1A1626] via-[#141B2E] to-[#1A1626] p-4 sm:p-6 flex items-center gap-4"
+  >
+    <motion.div
+      animate={{ scale: [1, 1.06, 1], rotate: [0, -3, 3, 0] }}
+      transition={{ duration: 1.8, repeat: Infinity }}
+      className="w-12 h-16 sm:w-16 sm:h-20 shrink-0"
+    >
+      <CardBack />
+    </motion.div>
+    <div className="min-w-0">
+      <div className="text-xs sm:text-sm font-semibold text-amber-300">请稍候……</div>
+      <div className="text-lg sm:text-2xl font-black text-white">主持人正在斟酌是否送出 21 号神秘信封</div>
+      <div className="flex gap-1.5 mt-2" aria-hidden="true">
+        {[0, 1, 2].map((i) => (
+          <motion.span
+            key={i}
+            className="w-2 h-2 rounded-full bg-amber-400"
+            animate={{ opacity: [0.2, 1, 0.2] }}
+            transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.2 }}
+          />
+        ))}
+      </div>
+    </div>
+  </motion.div>
+);
+
+/** Banker decided not to offer the envelope this game */
+export const EnvelopeSkipNotice: React.FC<{ onContinue: () => void }> = ({ onContinue }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 12 }}
+    animate={{ opacity: 1, y: 0 }}
+    className="rounded-2xl border border-white/15 bg-slate-950/70 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3"
+  >
+    <div>
+      <div className="text-xs text-slate-400">主持人宣布</div>
+      <div className="text-lg sm:text-xl font-black text-white">本局奖金已尘埃落定</div>
+    </div>
+    <button
+      type="button"
+      onClick={onContinue}
+      className="flex items-center justify-center gap-2 py-3 sm:py-4 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 text-slate-950 font-black text-base sm:text-lg hover:brightness-110 transition-all cursor-pointer"
+    >
+      <Trophy className="w-5 h-5" />
+      <span>进入最终结算</span>
+    </button>
+  </motion.div>
+);
 
 /* ------------------------------------------------------------------ */
 /* 2) Card picking ceremony                                            */

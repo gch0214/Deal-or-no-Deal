@@ -53,6 +53,9 @@ export interface ActiveReveal {
 /** 21 号神秘信封的 5 种卡面 */
 export type EnvelopeCardId = 'FLOOR' | 'PLUS_1000' | 'PLUS_1500' | 'PLUS_2000' | 'PLUS_0';
 
+/** 庄家决定本局是否送出 21 号信封：待定（结算时再定）/ 送出 / 不送 */
+export type EnvelopeOfferDecision = 'PENDING' | 'OFFER' | 'SKIP';
+
 /** 庄家手机端的信封预设：自动 或 指定某张卡 */
 export type EnvelopePreset = 'AUTO' | EnvelopeCardId;
 
